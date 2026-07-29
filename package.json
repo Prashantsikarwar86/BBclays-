@@ -1,0 +1,15 @@
+{
+  "name": "renew-circuits-portal-root",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "install:sub": "npm install --prefix barclaysfinal-main",
+    "dev": "npm run dev --prefix barclaysfinal-main",
+    "build": "npm run build --prefix barclaysfinal-main",
+    "preview": "npm run preview --prefix barclaysfinal-main",
+    "vercel-build": "npm install --prefix barclaysfinal-main && npm run build --prefix barclaysfinal-main"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
