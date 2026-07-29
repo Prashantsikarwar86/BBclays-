@@ -1,0 +1,8 @@
+-- Add new columns to orders table
+ALTER TABLE public.orders 
+ADD COLUMN IF NOT EXISTS order_id TEXT,
+ADD COLUMN IF NOT EXISTS user_email TEXT,
+ADD COLUMN IF NOT EXISTS address TEXT,
+ADD COLUMN IF NOT EXISTS state TEXT,
+ADD COLUMN IF NOT EXISTS city TEXT,
+ADD COLUMN IF NOT EXISTS pin_code TEXT;
