@@ -11,8 +11,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { motion, AnimatePresence } from "framer-motion";
 import { Plus, Pencil, Trash2, Package, ShoppingBag, BarChart3 } from "lucide-react";
 import { toast } from "sonner";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Link, Navigate } from "react-router-dom";
+import BulkUploadWizard from "@/components/BulkUploadWizard";
 
 interface ProductForm {
   name: string; brand: string; model: string; ram: string; rom: string; category_id: string; description: string;
@@ -44,6 +45,58 @@ const AdminDashboard = () => {
   const [quickPrice, setQuickPrice] = useState<string>("");
   const [orderFilter, setOrderFilter] = useState<"all" | "today" | "month">("all");
   const [customBrand, setCustomBrand] = useState(false);
+  
+  // Enterprise Bulk Upload Wizard
+  const [bulkWizardOpen, setBulkWizardOpen] = useState(false);
+
+  // Description-based auto-fill
+  const [descMatch, setDescMatch] = useState<any | null>(null);
+  const [descMatchLoading, setDescMatchLoading] = useState(false);
+  const descDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleDescriptionChange = useCallback((value: string) => {
+    setForm(prev => ({ ...prev, description: value }));
+    setDescMatch(null);
+    if (descDebounceRef.current) clearTimeout(descDebounceRef.current);
+    if (value.trim().length < 5) return; // don't search for very short strings
+    descDebounceRef.current = setTimeout(async () => {
+      setDescMatchLoading(true);
+      try {
+        const { data } = await supabase
+          .from('products')
+          .select('*, categories(name, slug)')
+          .ilike('description', `%${value.trim()}%`)
+          .limit(1)
+          .maybeSingle();
+        if (data) setDescMatch(data);
+      } catch {}
+      finally { setDescMatchLoading(false); }
+    }, 600);
+  }, []);
+
+  const applyDescMatch = useCallback((match: any) => {
+    setForm({
+      name: match.name || '',
+      brand: match.brand || '',
+      model: match.model || match.specifications?.model || '',
+      ram: match.ram || match.specifications?.ram || '',
+      rom: match.rom || match.specifications?.rom || '',
+      category_id: match.category_id || '',
+      description: match.description || '',
+      price: match.price != null ? String(match.price) : '',
+      original_price: match.original_price != null ? String(match.original_price) : '',
+      discount_percent: match.discount_percent != null ? String(match.discount_percent) : '',
+      stock: match.stock != null ? String(match.stock) : '',
+      image_url: match.image_url || '',
+      rating: match.rating != null ? String(match.rating) : '',
+      reviews_count: match.reviews_count != null ? String(match.reviews_count) : '',
+    });
+    setDescMatch(null);
+    if (BRANDS.includes(match.brand)) setCustomBrand(false);
+    else setCustomBrand(true);
+    toast.success(`Auto-filled from "${match.name}"`);
+  }, []);
+
 
   useEffect(() => {
     const saved = localStorage.getItem("admin_deleted_today");
@@ -200,11 +253,24 @@ const AdminDashboard = () => {
           if (specErr) throw specErr;
         }
       } else {
-        const { error } = await supabase.from("products").insert(payloadBase);
-        if (error) {
-          const { error: specErr } = await supabase.from("products").insert(payloadWithSpecs);
-          if (specErr) throw specErr;
-        }
+        // Call the upsert function in Postgres
+        const { error } = await supabase.rpc("upsert_product_by_desc", {
+          p_name: payloadBase.name,
+          p_brand: payloadBase.brand,
+          p_model: payloadBase.model,
+          p_ram: payloadBase.ram,
+          p_rom: payloadBase.rom,
+          p_category_id: payloadBase.category_id,
+          p_description: payloadBase.description,
+          p_price: payloadBase.price,
+          p_original_price: payloadBase.original_price,
+          p_discount_percent: payloadBase.discount_percent,
+          p_stock: payloadBase.stock,
+          p_image_url: payloadBase.image_url,
+          p_rating: payloadBase.rating,
+          p_reviews_count: payloadBase.reviews_count
+        });
+        if (error) throw error;
       }
     },
     onSuccess: () => {
@@ -236,6 +302,126 @@ const AdminDashboard = () => {
       incrementDelete(deletedProduct);
     },
   });
+
+  const handleBulkCSVUpload = async () => {
+    if (!bulkFile) {
+      toast.error("Please select a CSV file first");
+      return;
+    }
+
+    setBulkUploading(true);
+    setBulkProgress({ current: 0, total: 0 });
+
+    try {
+      const text = await bulkFile.text();
+      // Simple CSV parser
+      const lines = text.split("\n");
+      if (lines.length <= 1) {
+        throw new Error("CSV file is empty or has no header row");
+      }
+
+      // Read header row
+      const headers = lines[0].split(",").map(h => h.trim().toLowerCase().replace(/^["']|["']$/g, ""));
+      const rawRows = [];
+
+      for (let i = 1; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+
+        const row: string[] = [];
+        let insideQuote = false;
+        let entry = "";
+        for (let j = 0; j < line.length; j++) {
+          const char = line[j];
+          if (char === '"' || char === "'") {
+            insideQuote = !insideQuote;
+          } else if (char === ',' && !insideQuote) {
+            row.push(entry.trim());
+            entry = "";
+          } else {
+            entry += char;
+          }
+        }
+        row.push(entry.trim());
+
+        const obj: any = {};
+        headers.forEach((header, index) => {
+          let val = row[index] || "";
+          val = val.replace(/^["']|["']$/g, "");
+          obj[header] = val;
+        });
+        rawRows.push(obj);
+      }
+
+      setBulkProgress({ current: 0, total: rawRows.length });
+
+      // Create a map for Category Name -> ID
+      const catMap: Record<string, string> = {};
+      categories?.forEach((c) => {
+        catMap[c.name.toLowerCase()] = c.id;
+        catMap[c.slug.toLowerCase()] = c.id;
+      });
+
+      let successCount = 0;
+      let failCount = 0;
+
+      for (let i = 0; i < rawRows.length; i++) {
+        const item = rawRows[i];
+        
+        // Match category UUID
+        const rawCat = (item.category || "").toLowerCase();
+        let catId = catMap[rawCat] || null;
+
+        // Fallback: If no category matches, default to Laptops or the first category
+        if (!catId && categories && categories.length > 0) {
+          catId = categories[0].id;
+        }
+
+        const price = parseFloat(item.price) || 0;
+        const originalPrice = item.original_price ? parseFloat(item.original_price) : null;
+        const discountPercent = item.discount_percent ? parseFloat(item.discount_percent) : 0;
+        const stock = parseInt(item.stock) || 0;
+        const rating = item.rating ? parseFloat(item.rating) : 0;
+        const reviewsCount = item.reviews_count ? parseInt(item.reviews_count) : 0;
+
+        try {
+          const { error } = await supabase.rpc("upsert_product_by_desc", {
+            p_name: item.name || "Unnamed Product",
+            p_brand: item.brand || "Generic",
+            p_model: item.model || null,
+            p_ram: item.ram || null,
+            p_rom: item.rom || null,
+            p_category_id: catId,
+            p_description: item.description || "",
+            p_price: price,
+            p_original_price: originalPrice,
+            p_discount_percent: discountPercent,
+            p_stock: stock,
+            p_image_url: item.image_url || null,
+            p_rating: rating,
+            p_reviews_count: reviewsCount
+          });
+
+          if (error) throw error;
+          successCount++;
+        } catch (err) {
+          console.error("Upsert failed for row:", item, err);
+          failCount++;
+        }
+
+        setBulkProgress(prev => ({ ...prev, current: i + 1 }));
+      }
+
+      toast.success(`Bulk Upload Complete! Upserted: ${successCount}, Failed: ${failCount}`);
+      queryClient.invalidateQueries({ queryKey: ["admin-products"] });
+      setBulkDialogOpen(false);
+      setBulkFile(null);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to process CSV file");
+    } finally {
+      setBulkUploading(false);
+    }
+  };
 
   const editProduct = (p: any) => {
     setEditingId(p.id);
@@ -378,7 +564,30 @@ const AdminDashboard = () => {
                       </div>
                     )}
                   </div>
-                  <div><Label>Description</Label><Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="mt-1" /></div>
+                  <div>
+                    <Label>Description</Label>
+                    <Textarea
+                      value={form.description}
+                      onChange={(e) => handleDescriptionChange(e.target.value)}
+                      className="mt-1"
+                      placeholder="Type a description — matching products will auto-fill the form"
+                    />
+                    {descMatchLoading && (
+                      <p className="text-xs text-muted-foreground mt-1 animate-pulse">🔍 Searching for matching products...</p>
+                    )}
+                    {descMatch && !descMatchLoading && (
+                      <div className="mt-2 p-3 bg-accent/10 border border-accent/30 rounded-lg flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-accent">Match found!</p>
+                          <p className="text-sm font-semibold text-foreground truncate">{descMatch.name} — {descMatch.brand}</p>
+                          <p className="text-xs text-muted-foreground">₹{Number(descMatch.price).toLocaleString()} · Stock: {descMatch.stock}</p>
+                        </div>
+                        <Button size="sm" onClick={() => applyDescMatch(descMatch)} className="bg-accent text-accent-foreground shrink-0 text-xs h-8">
+                          Auto-fill
+                        </Button>
+                      </div>
+                    )}
+                  </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div><Label>Price (₹) *</Label><Input type="number" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} className="mt-1" /></div>
                     <div><Label>Original Price</Label><Input type="number" value={form.original_price} onChange={(e) => setForm({ ...form, original_price: e.target.value })} className="mt-1" /></div>
@@ -402,8 +611,23 @@ const AdminDashboard = () => {
                 </div>
               </DialogContent>
             </Dialog>
+              <Button
+                  variant="outline"
+                  className="border-accent text-accent hover:bg-accent/5 gap-2 font-semibold"
+                  onClick={() => setBulkWizardOpen(true)}
+                >
+                  <Plus className="h-4 w-4" /> Bulk Upload
+                </Button>
+            </div>
           </div>
-        </div>
+
+          {/* Enterprise Bulk Upload Wizard */}
+          <BulkUploadWizard
+            open={bulkWizardOpen}
+            onClose={() => setBulkWizardOpen(false)}
+            categories={categories}
+          />
+
 
         <div className="grid md:grid-cols-4 gap-6 mb-10">
           <motion.div

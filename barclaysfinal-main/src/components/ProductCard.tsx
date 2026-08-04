@@ -89,7 +89,8 @@ const ProductCard = ({ id, name, category, brand, price, originalPrice, discount
 
   const addToWishlist = async (e: React.MouseEvent) => {
     e.preventDefault();
-    if (!user) {
+    const validUid = getValidUserId(user);
+    if (!validUid) {
       try {
         setWishlisting(true);
         const raw = localStorage.getItem("guest_wishlist");
@@ -114,14 +115,14 @@ const ProductCard = ({ id, name, category, brand, price, originalPrice, discount
       const { data: existing, error: selErr } = await supabase
         .from("wishlist_items")
         .select("id")
-        .eq("user_id", user.id)
+        .eq("user_id", validUid)
         .eq("product_id", id)
         .maybeSingle();
       if (selErr) throw selErr;
       if (existing?.id) {
         toast.success("Already in wishlist");
       } else {
-        const { error: insErr } = await supabase.from("wishlist_items").insert({ user_id: user.id, product_id: id });
+        const { error: insErr } = await supabase.from("wishlist_items").insert({ user_id: validUid, product_id: id });
         if (insErr) throw insErr;
         toast.success("Added to wishlist!");
       }

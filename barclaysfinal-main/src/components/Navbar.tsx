@@ -2,12 +2,13 @@ import { Link, useNavigate } from "react-router-dom";
 import { ShoppingCart, Heart, Menu, Search, X, LogOut, ShoppingBag, Package } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { signOut } from "@/lib/auth";
+import { signOut, clearSAMLUser } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import { getValidUserId } from "@/lib/utils";
 
 import { motion, AnimatePresence } from "framer-motion";
@@ -19,8 +20,16 @@ const navLinks = [
   { label: "Accessories", to: "/category/accessories" },
 ];
 
+const displayName = (u: any): string => {
+  if (!u) return "";
+  if (u.full_name) return u.full_name;
+  const email = u.email || "";
+  const prefix = email.split("@")[0] || "";
+  return prefix.replace(/[._-]/g, " ").replace(/\b\w/g, (l) => l.toUpperCase());
+};
+
 const Navbar = () => {
-  const { user, isAdminUser, loading, refreshAuth } = useAuth();
+  const { user, samlUser, isAdminUser, loading, refreshAuth } = useAuth();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -108,6 +117,11 @@ const Navbar = () => {
   const handleSignOut = () => {
     // --- Synchronous, guaranteed redirect BEFORE any async work ---
     try {
+      // 0. Clear SAML session (Barclays IdP) first
+      clearSAMLUser();
+    } catch {}
+
+    try {
       // 1. Immediately clear Coupa session (fires coupa-auth-changed)
       (window as any).__LOGOUT_CLEAR__?.();
     } catch {}
@@ -115,6 +129,9 @@ const Navbar = () => {
     try {
       // Clear localStorage directly (synchronous, cannot fail)
       localStorage.removeItem("coupa_sso_user");
+      localStorage.removeItem("coupa_sso_pending_token");
+      localStorage.removeItem("saml_user_session");
+      try { sessionStorage.removeItem("saml_user_session"); } catch {}
       localStorage.removeItem("sb-" + import.meta.env.VITE_SUPABASE_PROJECT_ID + "-auth-token");
     } catch {}
 
@@ -223,17 +240,26 @@ const Navbar = () => {
                   {isAdminUser && (
                     <Link to="/admin" className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-muted">
                       <Avatar className="h-8 w-8">
-                        <AvatarFallback>{user.email.charAt(0).toUpperCase()}</AvatarFallback>
+                        <AvatarFallback className="bg-gradient-to-br from-emerald-500 to-teal-600 text-white text-xs font-bold">
+                          {(samlUser?.full_name || displayName(user) || user.email || "U").charAt(0).toUpperCase()}
+                        </AvatarFallback>
                       </Avatar>
-                      <span className="text-sm font-medium">{user.email.split('@')[0]}</span>
+                      <span className="text-sm font-medium">{samlUser?.full_name || displayName(user)}</span>
                     </Link>
                   )}
                   {!isAdminUser && (
                     <div className="flex items-center gap-2 px-2 py-1 rounded-md">
                       <Avatar className="h-8 w-8">
-                        <AvatarFallback>{user.email.charAt(0).toUpperCase()}</AvatarFallback>
+                        <AvatarFallback className="bg-gradient-to-br from-blue-500 to-indigo-600 text-white text-xs font-bold">
+                          {(samlUser?.full_name || displayName(user) || user.email || "U").charAt(0).toUpperCase()}
+                        </AvatarFallback>
                       </Avatar>
-                      <span className="text-sm font-medium">{user.email.split('@')[0]}</span>
+                      <span className="text-sm font-medium">{samlUser?.full_name || displayName(user)}</span>
+                      {samlUser?.role && (
+                        <Badge variant="outline" className="ml-1 text-[10px] px-1.5 py-0 border-blue-200 text-blue-700 capitalize bg-blue-50">
+                          {samlUser.role}
+                        </Badge>
+                      )}
                     </div>
                   )}
                   <button

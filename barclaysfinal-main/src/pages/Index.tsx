@@ -8,15 +8,13 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { ArrowRight, Star, Zap, Shield, Globe, Plus } from "lucide-react";
 
-// Import the hero images
-import hero1 from "@/assets/ChatGPT Image Jul 24, 2026, 01_43_54 PM.png";
-import hero2 from "@/assets/ChatGPT Image Jul 24, 2026, 03_01_31 PM.png";
-import hero3 from "@/assets/ChatGPT Image Jul 24, 2026, 12_01_15 PM.png";
+import laptopHero from "@/assets/hero-laptop-1.png";
+import mobileHero from "@/assets/hero-mobile-1.png";
+import accessoriesHero from "@/assets/hero-accessories-1.png";
 
-const heroImages = [hero1, hero2, hero3];
+const heroImages = [laptopHero, mobileHero, accessoriesHero];
 
 const Index = () => {
-  // Fetch discounted products for Hot Deals
   const { data: hotDeals, isLoading: hotDealsLoading } = useQuery({
     queryKey: ["hot-deals"],
     queryFn: async () => {
@@ -30,7 +28,6 @@ const Index = () => {
     },
   });
 
-  // Fetch new arrivals
   const { data: newArrivals, isLoading: newArrivalsLoading } = useQuery({
     queryKey: ["new-arrivals"],
     queryFn: async () => {
@@ -43,37 +40,39 @@ const Index = () => {
     },
   });
 
-  // Auto-scrolling hero
   const [currentSlide, setCurrentSlide] = useState(0);
-  const [carouselHeight, setCarouselHeight] = useState<string | number>("auto");
+  const [aspectRatio, setAspectRatio] = useState<number | null>(null);
 
   useEffect(() => {
     const img = new Image();
     img.src = heroImages[0];
     img.onload = () => {
-      // Set height based on the first image's aspect ratio relative to width (100%)
-      setCarouselHeight((img.naturalHeight / img.naturalWidth) * 100 + "vw");
+      setAspectRatio(img.naturalWidth / img.naturalHeight);
     };
-  }, [heroImages]);
+  }, []);
 
   useEffect(() => {
     const interval = setInterval(() => {
       setCurrentSlide((prev) => (prev + 1) % heroImages.length);
-    }, 10000); // 10 seconds
+    }, 10000);
     return () => clearInterval(interval);
   }, []);
 
   return (
     <Layout>
-      {/* Auto-Scrolling Hero Carousel */}
       <section className="relative w-full overflow-hidden">
-        <div className="relative" style={{ height: carouselHeight }}>
+        <div
+          className="relative w-full"
+          style={{
+            paddingTop: aspectRatio ? `${(1 / aspectRatio) * 100}%` : "42%",
+          }}
+        >
           <AnimatePresence mode="wait">
             <motion.img
               key={currentSlide}
               src={heroImages[currentSlide]}
               alt={`Hero ${currentSlide + 1}`}
-              className="w-full h-full object-cover"
+              className="absolute inset-0 w-full h-full object-cover"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}

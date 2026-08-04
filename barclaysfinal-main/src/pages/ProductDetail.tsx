@@ -8,6 +8,7 @@ import { motion } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { useState } from "react";
+import { getValidUserId } from "@/lib/utils";
 
 interface GuestCartItem {
   id: string;
@@ -21,6 +22,7 @@ interface GuestCartItem {
 const ProductDetail = () => {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
+  const validUid = getValidUserId(user);
   const [quantity, setQuantity] = useState(1);
   const [adding, setAdding] = useState(false);
   const [wishlisting, setWishlisting] = useState(false);
@@ -36,7 +38,7 @@ const ProductDetail = () => {
   });
 
   const addToCart = async () => {
-    if (!user) {
+    if (!validUid) {
       try {
         setAdding(true);
         const raw = localStorage.getItem("guest_cart");
@@ -46,9 +48,9 @@ const ProductDetail = () => {
           cart[idx].quantity = (cart[idx].quantity || 0) + quantity;
         } else {
           cart.push({
-            id,
-            name: product?.name,
-            brand: product?.brand,
+            id: id!,
+            name: product?.name || "",
+            brand: product?.brand || "",
             price: Number(product?.price || 0),
             image_url: product?.image_url || null,
             quantity,
@@ -69,7 +71,7 @@ const ProductDetail = () => {
       const { data: existing, error: selErr } = await supabase
         .from("cart_items")
         .select("id, quantity")
-        .eq("user_id", user.id)
+        .eq("user_id", validUid)
         .eq("product_id", id!)
         .maybeSingle();
       if (selErr) throw selErr;
@@ -78,7 +80,7 @@ const ProductDetail = () => {
         const { error: updErr } = await supabase.from("cart_items").update({ quantity: newQty }).eq("id", existing.id);
         if (updErr) throw updErr;
       } else {
-        const { error: insErr } = await supabase.from("cart_items").insert({ user_id: user.id, product_id: id!, quantity });
+        const { error: insErr } = await supabase.from("cart_items").insert({ user_id: validUid, product_id: id!, quantity });
         if (insErr) throw insErr;
       }
       toast.success("Added to cart!");
@@ -91,7 +93,7 @@ const ProductDetail = () => {
   };
 
   const addToWishlist = async () => {
-    if (!user) {
+    if (!validUid) {
       try {
         setWishlisting(true);
         const raw = localStorage.getItem("guest_wishlist");
@@ -99,8 +101,8 @@ const ProductDetail = () => {
         if (!list.find((i) => i.id === id)) {
           list.push({
             id: id!,
-            name: product?.name,
-            brand: product?.brand,
+            name: product?.name || "",
+            brand: product?.brand || "",
             price: Number(product?.price || 0),
             image_url: product?.image_url || null,
             quantity: 1,
@@ -123,14 +125,14 @@ const ProductDetail = () => {
       const { data: existing, error: selErr } = await supabase
         .from("wishlist_items")
         .select("id")
-        .eq("user_id", user.id)
+        .eq("user_id", validUid)
         .eq("product_id", id!)
         .maybeSingle();
       if (selErr) throw selErr;
       if (existing?.id) {
         toast.success("Already in wishlist");
       } else {
-        const { error: insErr } = await supabase.from("wishlist_items").insert({ user_id: user.id, product_id: id! });
+        const { error: insErr } = await supabase.from("wishlist_items").insert({ user_id: validUid, product_id: id! });
         if (insErr) throw insErr;
         toast.success("Added to wishlist!");
       }

@@ -5,9 +5,9 @@ import Layout from "@/components/Layout";
 import ProductCard from "@/components/ProductCard";
 import { motion } from "framer-motion";
 import { Laptop, Smartphone, Headphones } from "lucide-react";
-import laptopsHero from "@/assets/Gemini_Generated_Image_59ly2m59ly2m59ly.png";
-import mobilesHero from "@/assets/Gemini_Generated_Image_uha8akuha8akuha8.png";
-import accessoriesHero from "@/assets/Gemini_Generated_Image_h05t6jh05t6jh05t.png";
+import laptopsHero from "@/assets/hero-laptop-1.png";
+import mobilesHero from "@/assets/hero-mobile-1.png";
+import accessoriesHero from "@/assets/hero-accessories-1.png";
 
 const icons: Record<string, typeof Laptop> = { laptops: Laptop, mobiles: Smartphone, accessories: Headphones };
 

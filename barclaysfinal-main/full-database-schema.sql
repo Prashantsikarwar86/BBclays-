@@ -374,3 +374,105 @@ BEGIN
     END IF;
 END
 $$;
+
+-- ================================================
+-- INVENTORY MANAGEMENT FUNCTIONS & TRIGGERS
+-- Added: 2026-08-03
+-- ================================================
+
+-- Function: Deduct stock atomically when an order_item is inserted.
+-- Prevents overselling by locking the product row before checking stock.
+CREATE OR REPLACE FUNCTION public.deduct_stock_on_order()
+RETURNS TRIGGER AS $$
+DECLARE
+  current_stock INTEGER;
+BEGIN
+  SELECT stock INTO current_stock
+  FROM public.products
+  WHERE id = NEW.product_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Product with ID % not found', NEW.product_id;
+  END IF;
+
+  IF current_stock < NEW.quantity THEN
+    RAISE EXCEPTION 'Not enough stock for product "%" (Requested: %, Available: %)',
+      NEW.product_name, NEW.quantity, current_stock;
+  END IF;
+
+  UPDATE public.products
+  SET stock = stock - NEW.quantity,
+      updated_at = now()
+  WHERE id = NEW.product_id;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+DROP TRIGGER IF EXISTS after_order_item_insert ON public.order_items;
+
+CREATE TRIGGER after_order_item_insert
+  AFTER INSERT ON public.order_items
+  FOR EACH ROW
+  EXECUTE FUNCTION public.deduct_stock_on_order();
+
+-- ================================================
+-- Function: Smart product upsert by description.
+-- If a product with the same description exists, increment its stock.
+-- Otherwise insert a new product.
+-- Added: 2026-08-03
+-- ================================================
+
+CREATE OR REPLACE FUNCTION public.upsert_product_by_desc(
+  p_name TEXT,
+  p_brand TEXT,
+  p_model TEXT,
+  p_ram TEXT,
+  p_rom TEXT,
+  p_category_id UUID,
+  p_description TEXT,
+  p_price NUMERIC,
+  p_original_price NUMERIC,
+  p_discount_percent NUMERIC,
+  p_stock INTEGER,
+  p_image_url TEXT,
+  p_rating NUMERIC,
+  p_reviews_count INTEGER
+)
+RETURNS VOID AS $$
+DECLARE
+  existing_id UUID;
+  existing_stock INTEGER;
+BEGIN
+  IF p_description IS NOT NULL AND p_description <> '' THEN
+    SELECT id, stock INTO existing_id, existing_stock
+    FROM public.products
+    WHERE description = p_description
+    LIMIT 1;
+  ELSE
+    SELECT id, stock INTO existing_id, existing_stock
+    FROM public.products
+    WHERE name = p_name AND brand = p_brand
+    LIMIT 1;
+  END IF;
+
+  IF existing_id IS NOT NULL THEN
+    UPDATE public.products
+    SET stock = stock + p_stock,
+        price = p_price,
+        original_price = p_original_price,
+        discount_percent = p_discount_percent,
+        updated_at = now()
+    WHERE id = existing_id;
+  ELSE
+    INSERT INTO public.products (
+      name, brand, model, ram, rom, category_id, description,
+      price, original_price, discount_percent, stock, image_url, rating, reviews_count
+    ) VALUES (
+      p_name, p_brand, p_model, p_ram, p_rom, p_category_id, p_description,
+      p_price, p_original_price, p_discount_percent, p_stock, p_image_url, p_rating, p_reviews_count
+    );
+  END IF;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;

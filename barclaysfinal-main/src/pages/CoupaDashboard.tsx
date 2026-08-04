@@ -1,7 +1,7 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate, Navigate } from "react-router-dom";
-import { getCoupaUser, signOut, COUPA_AUTH_EVENT } from "@/lib/auth";
+import { getCoupaUser, signOut, COUPA_AUTH_EVENT, createCoupaSSOToken, buildSAMLResponsePayload } from "@/lib/auth";
 import { toast } from "sonner";
 
 const CoupaDashboard = () => {
@@ -43,25 +43,49 @@ const CoupaDashboard = () => {
     }
   };
 
+  const handleSingleSignOn = () => {
+    if (!coupaUser) return;
+    toast.success("Redirecting through Barclays Identity Provider (SAML 2.0)...");
+
+    // PRODUCTION-LIKE FLOW: Coupa portal → Barclays IdP → SAML POST to our ACS
+    // Simulate IdP SAML 2.0 HTTP-POST binding response
+    try {
+      const { SAMLResponse, RelayState } = buildSAMLResponsePayload(coupaUser.email);
+      // Stash the POST body so the SPA can read it (since Vite doesn't have a real server).
+      // A real Node.js/Java/.NET backend would receive the POST form and call processSAMLACS server-side.
+      try { sessionStorage.setItem("pending_saml_post", JSON.stringify({ SAMLResponse, RelayState })); } catch {}
+      const target = `${window.location.origin}/auth/saml/acs?SAMLResponse=${encodeURIComponent(SAMLResponse)}&RelayState=${encodeURIComponent(RelayState || "/shop-catalog")}`;
+      try { window.location.href = target; }
+      catch (_a) { setTimeout(() => { window.location.href = target; }, 0); }
+    } catch (_b) {
+      // Simple fallback: Coupa-level SSO token handoff
+      const token = createCoupaSSOToken(coupaUser.email);
+      try { localStorage.setItem("coupa_sso_pending_token", token || ""); } catch {}
+      const target = token ? `${window.location.origin}/shop-catalog?sso_token=${encodeURIComponent(token)}` : `${window.location.origin}/shop-catalog`;
+      try { window.location.href = target; }
+      catch (_c) { setTimeout(() => { window.location.href = target; }, 0); }
+    }
+  };
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-50">
       <header className="bg-white shadow-md sticky top-0 z-50">
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-gradient-to-br from-green-600 to-emerald-500 rounded-full flex items-center justify-center">
-              <span className="text-white font-bold text-lg">R</span>
-            </div>
-            <h1 className="text-2xl font-bold text-gray-800">Renew Circuits Portal</h1>
+            <a href="https://ditserv.com/" target="_blank" rel="noopener noreferrer">
+              <img src="https://ditserv.com/wp-content/uploads/2024/12/Artboard-1-1.png" alt="Dev IT Serv" className="h-10 drop-shadow-sm" />
+            </a>
           </div>
           <div className="flex items-center gap-6">
             <button
-              onClick={() => navigate("/main")}
+              onClick={handleSingleSignOn}
+              onMouseDown={(e) => { e.preventDefault(); handleSingleSignOn(); }}
               className="cursor-pointer transition-transform hover:scale-110 duration-300"
-              title="Click to open Dev IT Serv store"
+              title="Single Sign-On to Dev IT Serv Store"
             >
               <img
                 src="https://ditserv.com/wp-content/uploads/2024/12/Artboard-1-1.png"
-                alt="Dev IT Serv - Open Store"
+                alt="Dev IT Serv - SSO"
                 className="h-10 drop-shadow-md"
               />
             </button>
@@ -88,14 +112,43 @@ const CoupaDashboard = () => {
       </header>
 
       <main className="container mx-auto px-4 py-12">
-        <div className="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-2xl p-8 mb-12 shadow-xl">
-          <div className="max-w-3xl">
-            <h2 className="text-3xl font-bold text-white mb-2">
-              Welcome back, {coupaUser.email.split("@")[0]}!
-            </h2>
-            <p className="text-blue-100 text-lg">
-              Manage your orders, browse products, and access Dev IT Serv store
-            </p>
+        <div className="bg-gradient-to-r from-emerald-600 via-green-600 to-teal-600 rounded-2xl p-8 mb-12 shadow-2xl overflow-hidden relative">
+          <div className="absolute -top-12 -right-12 w-56 h-56 bg-white/10 rounded-full blur-2xl" />
+          <div className="absolute bottom-0 left-1/3 w-64 h-64 bg-emerald-300/20 rounded-full blur-3xl" />
+          <div className="max-w-4xl mx-auto relative z-10">
+            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+              <div className="max-w-2xl">
+                <div className="inline-flex items-center gap-2 bg-white/15 backdrop-blur-sm px-4 py-1.5 rounded-full mb-4 border border-white/20">
+                  <svg className="w-4 h-4 text-yellow-200" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+                  </svg>
+                  <span className="text-xs font-semibold text-white tracking-wide uppercase">Single Sign-On Enabled</span>
+                </div>
+                <h2 className="text-4xl font-black text-white mb-3 tracking-tight">
+                  Welcome back, {coupaUser.email.split("@")[0].replace(/[._]/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}!
+                </h2>
+                <p className="text-emerald-50 text-lg mb-0">
+                  Seamlessly access the Dev IT Serv Store with a single click — no extra login required.
+                </p>
+              </div>
+              <div className="flex-shrink-0">
+                <button
+                  onClick={handleSingleSignOn}
+                  onMouseDown={(e) => { e.preventDefault(); handleSingleSignOn(); }}
+                  className="group flex items-center gap-3 bg-white text-emerald-700 px-7 py-4 rounded-2xl shadow-2xl hover:shadow-white/30 hover:shadow-2xl transition-all duration-300 hover:-translate-y-1 active:translate-y-0 border-2 border-white/50"
+                >
+                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center shadow-lg">
+                    <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                  </div>
+                  <div className="text-left leading-tight">
+                    <div className="text-sm text-emerald-500 font-semibold">SSO Login</div>
+                    <div className="text-xl font-black">Enter Store</div>
+                  </div>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -109,11 +162,16 @@ const CoupaDashboard = () => {
                 </svg>
                 View Orders
               </li>
-              <li onClick={() => navigate("/main")} className="flex items-center gap-3 text-gray-600 hover:text-blue-600 cursor-pointer hover:bg-blue-50 p-2 rounded-lg transition-colors">
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <li onClick={handleSingleSignOn} onMouseDown={(e) => { e.preventDefault(); handleSingleSignOn(); }} className="flex items-center gap-3 text-emerald-700 hover:text-emerald-700 cursor-pointer hover:bg-emerald-50 p-3 rounded-xl transition-colors font-semibold border border-emerald-100 bg-gradient-to-r from-emerald-50/50 to-transparent">
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center shadow-sm">
+                  <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                </div>
+                Launch Store (Single Sign-On)
+                <svg className="w-4 h-4 ml-auto opacity-60" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
                 </svg>
-                Browse Store / Products
               </li>
               {coupaUser.isAdmin && (
                 <>
@@ -131,12 +189,12 @@ const CoupaDashboard = () => {
                   </li>
                 </>
               )}
-              <li onClick={() => navigate("/main")} className="flex items-center gap-3 text-gray-600 hover:text-blue-600 cursor-pointer hover:bg-blue-50 p-2 rounded-lg transition-colors">
+              <li onClick={handleSingleSignOn} onMouseDown={(e) => { e.preventDefault(); handleSingleSignOn(); }} className="flex items-center gap-3 text-gray-600 hover:text-emerald-600 cursor-pointer hover:bg-emerald-50 p-2 rounded-lg transition-colors">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                 </svg>
-                Open Dev IT Serv Store
+                Open Dev IT Serv Store (SSO)
               </li>
             </ul>
           </div>

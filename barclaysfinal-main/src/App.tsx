@@ -4,12 +4,14 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/hooks/useAuth";
-import { getCoupaUser } from "@/lib/auth";
+import { getCoupaUser, getSAMLUser } from "@/lib/auth";
 import Index from "./pages/Index";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import CoupaLogin from "./pages/CoupaLogin";
 import CoupaDashboard from "./pages/CoupaDashboard";
+import SamlACS from "./pages/SamlACS";
+import ShopCatalog from "./pages/ShopCatalog";
 import CategoryPage from "./pages/CategoryPage";
 import ProductDetail from "./pages/ProductDetail";
 import Cart from "./pages/Cart";
@@ -26,16 +28,23 @@ const queryClient = new QueryClient();
 
 const HomeRoute = () => {
   const { user, loading } = useAuth();
-  
+
   if (loading) {
     return <div className="flex items-center justify-center min-h-screen">Loading...</div>;
   }
-  
-  const coupaUser = getCoupaUser();
-  if (user || coupaUser) {
-    return <Navigate to="/main" replace />;
+
+  // SAML-authenticated Barclays/Coupa users land on the Coupa-style shop catalog
+  const saml = getSAMLUser();
+  const coupa = getCoupaUser();
+
+  if (saml) {
+    return <Navigate to="/shop-catalog" replace />;
   }
-  
+  if (coupa || user) {
+    // Coupa-level SSO (testing env or dashboard) also has a direct path to catalog
+    return <Navigate to={coupa?.isAdmin || user?.role === "admin" ? "/shop-catalog" : "/shop-catalog"} replace />;
+  }
+
   return <Navigate to="/coupa-login" replace />;
 };
 
@@ -53,6 +62,13 @@ const App = () => (
             <Route path="/signup" element={<Signup />} />
             <Route path="/coupa-login" element={<CoupaLogin />} />
             <Route path="/coupa-dashboard" element={<CoupaDashboard />} />
+            {/* Production SAML 2.0 HTTP-POST binding endpoint (IdP → SP) */}
+            <Route path="/auth/saml/acs" element={<SamlACS />} />
+            {/* Dev/test shortcut for SAML flow */}
+            <Route path="/saml/acs" element={<SamlACS />} />
+            {/* The NEW Coupa-styled catalog page — the landing page after SSO */}
+            <Route path="/shop-catalog" element={<ShopCatalog />} />
+            <Route path="/shop-catalog/:slug" element={<ShopCatalog />} />
             <Route path="/category/:slug" element={<CategoryPage />} />
             <Route path="/product/:id" element={<ProductDetail />} />
             <Route path="/search" element={<SearchResults />} />

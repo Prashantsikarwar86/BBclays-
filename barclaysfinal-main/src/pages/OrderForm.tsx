@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import Layout from "@/components/Layout";
 import { motion } from "framer-motion";
 import { ShoppingBag, MapPin, CheckCircle2 } from "lucide-react";
+import { getValidUserId } from "@/lib/utils";
 
 interface CartItem {
   id: string;
@@ -21,14 +22,25 @@ interface CartItem {
   };
 }
 
+const genUUID = (): string => {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return (crypto as any).randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+};
+
 const OrderForm = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const isGuestCheckout = !!(location.state as any)?.guest;
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [totalAmount, setTotalAmount] = useState(0);
   const [formData, setFormData] = useState({
+    email: "",
     address: "",
     state: "",
     city: "",
@@ -36,14 +48,12 @@ const OrderForm = () => {
     phone: "",
   });
 
-  // Redirect to cart if no cart items
   useEffect(() => {
     if (!location.state?.cartItems && !user) {
       navigate("/cart");
     }
   }, [location.state, user, navigate]);
 
-  // Get cart items from location state or fetch from Supabase
   useEffect(() => {
     if (location.state?.cartItems) {
       setCartItems(location.state.cartItems);
@@ -58,12 +68,13 @@ const OrderForm = () => {
   }, [location.state, user]);
 
   const fetchCartItems = async () => {
-    if (!user) return;
+    const validUid = getValidUserId(user);
+    if (!validUid) return;
     try {
       const { data, error } = await supabase
         .from("cart_items")
         .select("*, products(*)")
-        .eq("user_id", user.id);
+        .eq("user_id", validUid);
 
       if (error) {
         toast.error("Failed to load cart items");
@@ -89,72 +100,128 @@ const OrderForm = () => {
     }
   };
 
-  // Generate Order ID: first 3 chars of email + product name + unique number
   const generateOrderId = () => {
-    const emailPrefix = user?.email ? user.email.substring(0, 3).toUpperCase() : "USR";
-    const productNames = cartItems.map(item => item.products.name.replace(/\s+/g, '')).join('');
+    const emailSource = formData.email || user?.email || "guest";
+    const emailPrefix = emailSource.substring(0, 3).toUpperCase();
+    const productNames = cartItems.map(item => (item.products?.name || "item").replace(/\s+/g, '')).join('');
     const uniqueNum = Date.now().toString().slice(-6);
     return `${emailPrefix}-${productNames.slice(0, 10)}-${uniqueNum}`;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) {
-      toast.error("Please login first");
-      return;
-    }
     if (cartItems.length === 0) {
       toast.error("Cart is empty");
       return;
     }
+    const effectiveEmail = (formData.email || user?.email || "").trim().toLowerCase();
+    if (!effectiveEmail) {
+      toast.error("Email is required");
+      return;
+    }
+    if (!user && !/^\S+@\S+\.\S+$/.test(effectiveEmail)) {
+      toast.error("Please enter a valid email");
+      return;
+    }
+
+    const effectiveUserId = user?.id || genUUID();
 
     setLoading(true);
     try {
       const orderId = generateOrderId();
-      
-      // 1. Create order
+
+      const orderPayload: any = {
+        order_id: orderId,
+        user_email: effectiveEmail,
+        total_amount: totalAmount,
+        address: formData.address,
+        state: formData.state,
+        city: formData.city,
+        pin_code: formData.pinCode,
+        phone: formData.phone,
+        status: "pending",
+      };
+      try { orderPayload.user_id = effectiveUserId; } catch {}
+
       const { data: order, error: orderError } = await supabase
         .from("orders")
-        .insert({
-          user_id: user.id,
-          user_email: user.email,
-          order_id: orderId,
-          total_amount: totalAmount,
-          address: formData.address,
-          state: formData.state,
-          city: formData.city,
-          pin_code: formData.pinCode,
-          phone: formData.phone,
-          status: "pending",
-        })
+        .insert(orderPayload)
         .select()
-        .single();
+        .maybeSingle()
+        .then(({ data, error }: any) => ({ data: data || ({} as any), error }));
 
-      if (orderError) throw orderError;
+      if (orderError) {
+        // Retry without user_id FK column (if Supabase RLS / FK rejects it)
+        const fallbackPayload = { ...orderPayload };
+        delete fallbackPayload.user_id;
+        const retry = await supabase
+          .from("orders")
+          .insert(fallbackPayload)
+          .select()
+          .maybeSingle();
+        if (retry.error) throw retry.error;
+        if (!retry.data) throw new Error("Order insert returned empty");
+        (orderPayload as any).id = (retry.data as any).id;
+      } else {
+        (orderPayload as any).id = order?.id || (orderPayload as any).id || genUUID();
+      }
 
-      // 2. Create order items
       const orderItems = cartItems.map(item => ({
-        order_id: order.id,
+        order_id: (orderPayload as any).id,
         product_id: item.products.id,
         product_name: item.products.name,
-        product_price: item.products.price,
+        product_price: Number(item.products.price) || 0,
         quantity: item.quantity,
       }));
 
-      const { error: itemsError } = await supabase
-        .from("order_items")
-        .insert(orderItems);
+      const { error: itemsError } = await supabase.from("order_items").insert(orderItems);
+      if (itemsError) {
+        // Rollback the order if item insertion fails (e.g. out of stock trigger)
+        await supabase.from("orders").delete().eq("id", (orderPayload as any).id);
+        if (itemsError.message && itemsError.message.includes('Not enough stock')) {
+          throw new Error(itemsError.message);
+        }
+        throw itemsError;
+      }
 
-      if (itemsError) throw itemsError;
+      // Clear cart (both paths: Supabase user cart and localStorage guest cart)
+      const validUidForClear = getValidUserId(user);
+      if (validUidForClear) {
+        try { await supabase.from("cart_items").delete().eq("user_id", validUidForClear); } catch {}
+      }
+      
+      const productIds = cartItems.map(item => item.products.id);
 
-      // 3. Clear cart
-      await supabase.from("cart_items").delete().eq("user_id", user.id);
+      // Clear purchased items from Wishlist
+      if (validUidForClear) {
+        try {
+          await supabase.from("wishlist_items").delete()
+            .eq("user_id", validUidForClear)
+            .in("product_id", productIds);
+        } catch (e) { console.error(e); }
+      }
+
+      // Update Local Storage for Cart and Wishlist (Guest mode)
+      try {
+        if (isGuestCheckout || !user) {
+          localStorage.removeItem("guest_cart");
+        }
+        window.dispatchEvent(new Event("cart_updated"));
+        
+        const rawWishlist = localStorage.getItem("guest_wishlist");
+        if (rawWishlist) {
+          const currentWishlist = JSON.parse(rawWishlist);
+          const newWishlist = currentWishlist.filter((w: any) => !productIds.includes(w.id || w.product_id));
+          localStorage.setItem("guest_wishlist", JSON.stringify(newWishlist));
+          window.dispatchEvent(new Event("wishlist_updated"));
+        }
+      } catch (e) { console.error(e); }
 
       toast.success("Order placed successfully!");
-      navigate("/my-orders");
-    } catch (error) {
+      navigate("/my-orders", { replace: true });
+    } catch (error: any) {
       console.error("Order error:", error);
-      toast.error("Failed to place order");
+      toast.error(error?.message || "Failed to place order");
     } finally {
       setLoading(false);
     }
@@ -201,19 +268,23 @@ const OrderForm = () => {
             <div className="bg-card border border-border rounded-2xl p-8 card-shadow">
               <h2 className="text-xl font-display font-semibold mb-6">Delivery Details</h2>
               <form onSubmit={handleSubmit} className="space-y-4">
-                {/* User Email (read-only) */}
                 <div>
-                  <Label htmlFor="userEmail">User Email</Label>
+                  <Label htmlFor="email">
+                    Email{user && user.email ? <span className="text-muted-foreground font-normal ml-1">(pre-filled)</span> : <span className="text-red-500 ml-1">*</span>}
+                  </Label>
                   <Input
-                    id="userEmail"
+                    id="email"
+                    name="email"
                     type="email"
-                    value={user?.email || ""}
-                    disabled
-                    className="bg-muted/50"
+                    value={formData.email || user?.email || ""}
+                    onChange={handleInputChange}
+                    placeholder={user?.email ? user.email : "you@example.com"}
+                    required={!user?.email}
+                    disabled={!!(user?.email)}
+                    className={user?.email ? "bg-muted/50" : ""}
                   />
                 </div>
 
-                {/* Order ID (read-only) */}
                 <div>
                   <Label htmlFor="orderId">Order ID</Label>
                   <Input

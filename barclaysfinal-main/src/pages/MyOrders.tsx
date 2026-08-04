@@ -5,6 +5,7 @@ import Layout from "@/components/Layout";
 import { motion } from "framer-motion";
 import { ShoppingBag, CheckCircle2, Check, XCircle } from "lucide-react";
 import { toast } from "sonner";
+import { getValidUserId } from "@/lib/utils";
 
 interface OrderItem {
   id: string;
@@ -30,17 +31,26 @@ interface Order {
 
 const MyOrders = () => {
   const { user } = useAuth();
+  const validUid = getValidUserId(user);
 
   const { data: orders, isLoading } = useQuery({
-    queryKey: ["my-orders", user?.id],
+    queryKey: ["my-orders", user?.email, validUid],
     queryFn: async () => {
       if (!user) return [];
       
-      const { data: ordersData, error: ordersError } = await supabase
+      let query = supabase
         .from("orders")
-        .select("*, order_items(*)")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false });
+        .select("*, order_items(*)");
+        
+      if (validUid && user.email) {
+        query = query.or(`user_id.eq.${validUid},user_email.eq.${user.email}`);
+      } else if (user.email) {
+        query = query.eq("user_email", user.email);
+      } else if (validUid) {
+        query = query.eq("user_id", validUid);
+      }
+      
+      const { data: ordersData, error: ordersError } = await query.order("created_at", { ascending: false });
         
       if (ordersError) {
         console.error("Orders error:", ordersError);
