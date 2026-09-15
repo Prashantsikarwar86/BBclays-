@@ -6,7 +6,9 @@ const COUPA_USERS: Record<string, { password: string; isAdmin: boolean }> = {
   "arvinder.singh@dwmpl.com": { password: "Admin123", isAdmin: false },
   "pankaj.sehgal@ditserv.com": { password: "Admin123", isAdmin: false },
   "neeraj_1804@outlook.com": { password: "Admin123", isAdmin: false },
-  "prashant.sikarwar@ditserv.com": { password: "Shivi@21", isAdmin: true }
+  "prashant.sikarwar@ditserv.com": { password: "Admin@123", isAdmin: true },
+  "admin@ditserv.com": { password: "Admin@123", isAdmin: true },
+  "testuser@ditserv.com": { password: "Test@1234", isAdmin: false }
 };
 
 // Production SAML IdP user directory (Barclays employees authenticated by Coupa IdP)
@@ -16,6 +18,8 @@ const SAML_IDP_USERS: Record<string, { full_name: string; employee_id: string; r
   "arvinder.singh@dwmpl.com": { full_name: "Arvinder Singh", employee_id: "EMP-BCL-00003", role: "requester" },
   "pankaj.sehgal@ditserv.com": { full_name: "Pankaj Sehgal", employee_id: "EMP-BCL-00004", role: "user" },
   "neeraj_1804@outlook.com": { full_name: "Neeraj Kumar", employee_id: "EMP-BCL-00005", role: "requester" },
+  "admin@ditserv.com": { full_name: "Admin User", employee_id: "EMP-BCL-00006", role: "admin" },
+  "testuser@ditserv.com": { full_name: "Test User", employee_id: "EMP-BCL-00007", role: "user" },
   "barclays.demo@barclays.test": { full_name: "Barclays Demo User", employee_id: "EMP-BCL-10001", role: "requester" },
   "jane.doe@barclays.test": { full_name: "Jane Doe", employee_id: "EMP-BCL-10002", role: "approver" },
 };
@@ -515,4 +519,202 @@ export const buildSAMLResponsePayload = (email: string) => {
   };
   body.Signature = signXML(JSON.stringify(body), 0);
   return { SAMLResponse: safeBtoa(JSON.stringify(body)), RelayState: "/shop-catalog" };
+};
+
+// =============================================
+// COUPA PUNCHOUT SSO (cXML PunchOutSetupRequest → Auto-Login)
+// =============================================
+
+export interface PunchOutIdentity extends SAMLUserAttributes {
+  sid: string;
+  ts: number;
+  source?: string;
+  is_admin: boolean;
+}
+
+const PUNCHOUT_TOKEN_STORAGE_KEY = "punchout_identity_token";
+const PUNCHOUT_TOKEN_SIGNING_KEY = "devitserv-punchout-signing-key-v1";
+const PUNCHOUT_TOKEN_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24h
+
+const safeAtobLocal = (s: string): string => {
+  try {
+    const bin = atob(s);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    try {
+      return decodeURIComponent(escape(atob(s)));
+    } catch {
+      return "";
+    }
+  }
+};
+
+const simpleHashLocal = (input: string): string => {
+  let hash = 0;
+  for (let i = 0; i < input.length; i++) {
+    const char = input.charCodeAt(i);
+    hash = ((hash << 5) - hash) + char;
+    hash = hash & hash;
+  }
+  return Math.abs(hash).toString(36);
+};
+
+const normalizeRole = (role: any): "admin" | "user" | "requester" | "approver" => {
+  const r = String(role || "").toLowerCase();
+  if (r === "admin" || r === "administrator") return "admin";
+  if (r === "approver") return "approver";
+  if (r === "requester") return "requester";
+  return "user";
+};
+
+const ADMIN_EMAILS_SET = new Set([
+  "prashant.sikarwar@ditserv.com",
+  "admin@ditserv.com",
+]);
+
+export const verifyAndDecodePunchOutToken = (token: string): PunchOutIdentity | null => {
+  if (!token || typeof token !== "string") return null;
+  const dotIdx = token.lastIndexOf(".");
+  if (dotIdx < 0) return null;
+  const payloadB64 = token.slice(0, dotIdx);
+  const signature = token.slice(dotIdx + 1);
+  try {
+    const decoded = safeAtobLocal(payloadB64);
+    if (!decoded) return null;
+    const parsed = JSON.parse(decoded);
+    if (!parsed || !parsed.email || !parsed.sid) return null;
+
+    const expectedSig = simpleHashLocal(`${payloadB64}|${PUNCHOUT_TOKEN_SIGNING_KEY}|${parsed.sid}`);
+    if (signature !== expectedSig) {
+      console.warn("[PunchOut SSO] Token signature mismatch");
+      return null;
+    }
+
+    const age = Date.now() - (parsed.ts || 0);
+    if (age > PUNCHOUT_TOKEN_MAX_AGE_MS || age < -300_000) {
+      console.warn("[PunchOut SSO] Token expired or timestamp invalid");
+      return null;
+    }
+
+    const email = String(parsed.email).trim().toLowerCase();
+    const role = normalizeRole(parsed.role);
+    const isAdmin = !!parsed.is_admin || role === "admin" || ADMIN_EMAILS_SET.has(email);
+
+    return {
+      email,
+      full_name: String(parsed.full_name || parsed.fullName || email.split("@")[0] || "Barclays User"),
+      employee_id: String(parsed.employee_id || parsed.employeeId || `EMP-BCL-${simpleHashLocal(email).slice(0, 8).toUpperCase()}`),
+      role: isAdmin ? "admin" : role,
+      department: parsed.department || "IT Procurement",
+      location: parsed.location || "Gurugram, IN",
+      manager_email: parsed.manager_email || parsed.managerEmail || undefined,
+      sid: String(parsed.sid),
+      ts: Number(parsed.ts || Date.now()),
+      source: parsed.source || "cXML-PunchOut",
+      is_admin: isAdmin,
+    };
+  } catch (e) {
+    console.warn("[PunchOut SSO] Token decode failed:", e);
+    return null;
+  }
+};
+
+export const getPunchOutTokenFromUrl = (): { token: string | null; sessionId: string | null; cleanedUrl: boolean } => {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("punchout_token");
+    const sessionId = params.get("punchout_session_id");
+    let cleaned = false;
+    if (token || sessionId) {
+      params.delete("punchout_token");
+      params.delete("punchout_session_id");
+      const newSearch = params.toString();
+      const newUrl = newSearch ? `${window.location.pathname}?${newSearch}` : window.location.pathname;
+      window.history.replaceState({}, document.title, newUrl);
+      cleaned = true;
+    }
+    return { token, sessionId, cleanedUrl: cleaned };
+  } catch {
+    return { token: null, sessionId: null, cleanedUrl: false };
+  }
+};
+
+export const consumePunchOutToken = (): PunchOutIdentity | null => {
+  const sources: Array<() => { token: string | null; sessionId?: string | null }> = [
+    () => {
+      const { token, sessionId } = getPunchOutTokenFromUrl();
+      if (token) return { token, sessionId };
+      return { token: null };
+    },
+    () => {
+      try {
+        const stored = sessionStorage.getItem(PUNCHOUT_TOKEN_STORAGE_KEY);
+        if (stored) return { token: stored };
+      } catch {}
+      return { token: null };
+    },
+    () => {
+      try {
+        const stored = localStorage.getItem(PUNCHOUT_TOKEN_STORAGE_KEY);
+        if (stored) return { token: stored };
+      } catch {}
+      return { token: null };
+    },
+  ];
+
+  for (const get of sources) {
+    try {
+      const { token, sessionId } = get();
+      if (!token) continue;
+      const identity = verifyAndDecodePunchOutToken(token);
+      if (!identity) continue;
+      if (sessionId) {
+        try { localStorage.setItem("punchout_session_id", sessionId); } catch {}
+      } else {
+        try { localStorage.setItem("punchout_session_id", identity.sid); } catch {}
+      }
+      try { sessionStorage.removeItem(PUNCHOUT_TOKEN_STORAGE_KEY); } catch {}
+      try { localStorage.removeItem(PUNCHOUT_TOKEN_STORAGE_KEY); } catch {}
+      return identity;
+    } catch {}
+  }
+  return null;
+};
+
+export const getPunchOutIdentity = (): PunchOutIdentity | null => {
+  try {
+    const stored = sessionStorage.getItem(PUNCHOUT_TOKEN_STORAGE_KEY) || localStorage.getItem(PUNCHOUT_TOKEN_STORAGE_KEY);
+    if (stored) return verifyAndDecodePunchOutToken(stored);
+  } catch {}
+  return null;
+};
+
+export const handlePunchOutSSO = (): { identity: PunchOutIdentity | null; didAutoLogin: boolean } => {
+  const identity = consumePunchOutToken();
+  if (!identity) return { identity: null, didAutoLogin: false };
+
+  const attrs: SAMLUserAttributes = {
+    email: identity.email,
+    full_name: identity.full_name,
+    employee_id: identity.employee_id,
+    role: identity.role,
+    department: identity.department,
+    location: identity.location,
+    manager_email: identity.manager_email,
+  };
+  setSAMLUser(attrs, false, true);
+  return { identity, didAutoLogin: true };
+};
+
+export const persistPunchOutToken = (token: string) => {
+  try { sessionStorage.setItem(PUNCHOUT_TOKEN_STORAGE_KEY, token); } catch {}
+  try { localStorage.setItem(PUNCHOUT_TOKEN_STORAGE_KEY, token); } catch {}
+};
+
+export const clearPunchOutData = () => {
+  try { sessionStorage.removeItem(PUNCHOUT_TOKEN_STORAGE_KEY); } catch {}
+  try { localStorage.removeItem(PUNCHOUT_TOKEN_STORAGE_KEY); } catch {}
+  try { localStorage.removeItem("punchout_session_id"); } catch {}
 };

@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { getValidUserId } from "@/lib/utils";
+import { usePunchOut } from "@/hooks/usePunchOut";
 
 const Cart = () => {
   const { user } = useAuth();
@@ -96,13 +97,55 @@ const Cart = () => {
     image_url: p?.image_url ?? null,
     price: Number(p?.price ?? p?.unit_price ?? 0) || 0,
   });
+  const { punchoutSessionId, isPunchOut, clearPunchOut } = usePunchOut();
+  const [isSubmittingPunchOut, setIsSubmittingPunchOut] = useState(false);
+
+  const handlePunchOutSubmit = async (items: any[], totalValue: number) => {
+    setIsSubmittingPunchOut(true);
+    const toastId = toast.loading("Submitting cart to Coupa...");
+    try {
+      const res = await fetch('/api/cxml/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: punchoutSessionId, cartItems: items, total: totalValue })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to submit punchout');
+
+      // Create a hidden form to submit the cXML to the ERP
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = data.browserFormPostUrl;
+      
+      const cxmlInput = document.createElement("input");
+      cxmlInput.type = "hidden";
+      cxmlInput.name = "cXML-urlencoded";
+      cxmlInput.value = data.cxml;
+      form.appendChild(cxmlInput);
+      
+      document.body.appendChild(form);
+      toast.success("Redirecting back to Coupa...", { id: toastId });
+      clearPunchOut();
+      form.submit();
+    } catch (error: any) {
+      toast.error(error.message, { id: toastId });
+      setIsSubmittingPunchOut(false);
+    }
+  };
 
   const checkout = () => {
     if (!cartItems || cartItems.length === 0) return;
     const items = cartItems.map((i: any) => {
       const p = normalize(i.products);
-      return { id: i.id, quantity: i.quantity, products: p };
+      return { id: i.id, quantity: i.quantity, products: p, name: p.name, price: Number(i.unit_price || p.price || 0), model: p.specifications?.model || '', category_id: p.category_id };
     });
+    
+    if (isPunchOut) {
+      const total = items.reduce((s: number, i: any) => s + i.price * i.quantity, 0);
+      handlePunchOutSubmit(items, total);
+      return;
+    }
+    
     navigate("/order-form", { state: { cartItems: items } });
   };
 
@@ -111,13 +154,17 @@ const Cart = () => {
     const itemsForOrder = guestItems.map((i) => ({
       id: i.id,
       quantity: i.quantity,
-      products: {
-        id: i.id,
-        name: i.name,
-        price: Number(i.price || 0),
-        image_url: i.image_url || null,
-      },
+      products: { id: i.id, name: i.name, price: Number(i.price || 0), image_url: i.image_url || null },
+      name: i.name,
+      price: Number(i.price || 0)
     }));
+    
+    if (isPunchOut) {
+      const total = itemsForOrder.reduce((s: number, i: any) => s + i.price * i.quantity, 0);
+      handlePunchOutSubmit(itemsForOrder, total);
+      return;
+    }
+    
     navigate("/order-form", { state: { cartItems: itemsForOrder, guest: true } });
   };
 

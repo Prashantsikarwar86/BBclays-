@@ -1,8 +1,8 @@
 import { Link, useNavigate } from "react-router-dom";
-import { ShoppingCart, Heart, Menu, Search, X, LogOut, ShoppingBag, Package } from "lucide-react";
+import { ShoppingCart, Heart, Menu, Search, X, LogOut, ShoppingBag, Package, UserCog, User, Building2 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { signOut, clearSAMLUser } from "@/lib/auth";
+import { signOut, clearSAMLUser, getPunchOutIdentity, clearPunchOutData } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -20,16 +20,139 @@ const navLinks = [
   { label: "Accessories", to: "/category/accessories" },
 ];
 
-const displayName = (u: any): string => {
-  if (!u) return "";
-  if (u.full_name) return u.full_name;
-  const email = u.email || "";
-  const prefix = email.split("@")[0] || "";
-  return prefix.replace(/[._-]/g, " ").replace(/\b\w/g, (l) => l.toUpperCase());
+const resolveFullIdentity = (
+  authUser: any,
+  saml: any,
+  punchOut: any,
+): {
+  display_name: string;
+  initials: string;
+  email: string;
+  role_label: string;
+  role_class: string;
+  avatar_class: string;
+  source_icon: "coupa" | "saml" | "punchout" | "generic";
+  source_label: string;
+  employee_id?: string;
+  department?: string;
+} => {
+  const fallback = {
+    display_name: "Barclays User",
+    initials: "BU",
+    email: "",
+    role_label: "User",
+    role_class: "bg-slate-50 text-slate-700 border-slate-200",
+    avatar_class: "bg-gradient-to-br from-slate-500 to-slate-700 text-white",
+    source_icon: "generic" as const,
+    source_label: "Signed In",
+  };
+
+  // 1) PunchOut (HIGHEST PRIORITY — Coupa cXML PunchOutSetupRequest)
+  if (punchOut?.email) {
+    const name = String(punchOut.full_name || punchOut.fullName || "");
+    const display = name || fallback.display_name;
+    const initParts = display.split(/\s+/).filter(Boolean).slice(0, 2);
+    const initials = initParts.map((s: string) => s[0]?.toUpperCase() || "").join("") || fallback.initials;
+    const role = String(punchOut.role || "requester").toLowerCase();
+    const roleClass =
+      role === "admin"
+        ? "bg-amber-50 text-amber-800 border-amber-200"
+        : role === "approver"
+          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+          : role === "requester"
+            ? "bg-blue-50 text-blue-800 border-blue-200"
+            : fallback.role_class;
+    const avatarClass =
+      role === "admin"
+        ? "bg-gradient-to-br from-amber-500 via-orange-500 to-red-500 text-white"
+        : role === "approver"
+          ? "bg-gradient-to-br from-emerald-500 to-teal-600 text-white"
+          : "bg-gradient-to-br from-blue-500 to-indigo-600 text-white";
+    return {
+      display_name: display,
+      initials,
+      email: String(punchOut.email),
+      role_label: role.charAt(0).toUpperCase() + role.slice(1),
+      role_class: roleClass,
+      avatar_class: avatarClass,
+      source_icon: "punchout",
+      source_label: "Signed in via Coupa PunchOut",
+      employee_id: punchOut.employee_id || punchOut.employeeId,
+      department: punchOut.department,
+    };
+  }
+
+  // 2) SAML (Barclays IdP → Coupa → Dev IT Serv)
+  if (saml?.email) {
+    const name = String(saml.full_name || "");
+    const display = name || fallback.display_name;
+    const initParts = display.split(/\s+/).filter(Boolean).slice(0, 2);
+    const initials = initParts.map((s: string) => s[0]?.toUpperCase() || "").join("") || fallback.initials;
+    const role = String(saml.role || "requester").toLowerCase();
+    const roleClass =
+      role === "admin"
+        ? "bg-amber-50 text-amber-800 border-amber-200"
+        : role === "approver"
+          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+          : role === "requester"
+            ? "bg-blue-50 text-blue-800 border-blue-200"
+            : fallback.role_class;
+    const avatarClass =
+      role === "admin"
+        ? "bg-gradient-to-br from-amber-500 via-orange-500 to-red-500 text-white"
+        : role === "approver"
+          ? "bg-gradient-to-br from-emerald-500 to-teal-600 text-white"
+          : "bg-gradient-to-br from-blue-500 to-indigo-600 text-white";
+    return {
+      display_name: display,
+      initials,
+      email: String(saml.email),
+      role_label: role.charAt(0).toUpperCase() + role.slice(1),
+      role_class: roleClass,
+      avatar_class: avatarClass,
+      source_icon: "saml",
+      source_label: "Signed in via Barclays SSO (SAML 2.0)",
+      employee_id: saml.employee_id,
+      department: saml.department,
+    };
+  }
+
+  // 3) Regular auth user (Supabase / Coupa SSO local)
+  if (authUser?.email) {
+    const rawName = String(authUser.full_name || "");
+    let display = rawName;
+    if (!display) {
+      const prefix = String(authUser.email).split("@")[0] || "";
+      display = prefix.replace(/[._-]/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase());
+    }
+    const initParts = display.split(/\s+/).filter(Boolean).slice(0, 2);
+    const initials = initParts.map((s: string) => s[0]?.toUpperCase() || "").join("") || fallback.initials;
+    const isAdmin = authUser.email === "prashant.sikarwar@ditserv.com" || authUser.email === "admin@ditserv.com";
+    const role = isAdmin ? "admin" : "user";
+    const roleClass = isAdmin
+      ? "bg-amber-50 text-amber-800 border-amber-200"
+      : "bg-blue-50 text-blue-800 border-blue-200";
+    const avatarClass = isAdmin
+      ? "bg-gradient-to-br from-amber-500 via-orange-500 to-red-500 text-white"
+      : "bg-gradient-to-br from-blue-500 to-indigo-600 text-white";
+    return {
+      display_name: display,
+      initials,
+      email: String(authUser.email),
+      role_label: role.charAt(0).toUpperCase() + role.slice(1),
+      role_class: roleClass,
+      avatar_class: avatarClass,
+      source_icon: "coupa",
+      source_label: "Signed in",
+    };
+  }
+
+  return fallback;
 };
 
 const Navbar = () => {
-  const { user, samlUser, isAdminUser, loading, refreshAuth } = useAuth();
+  const { user, samlUser, punchOutIdentity, isAdminUser, isPunchOutSession, loading, refreshAuth } = useAuth();
+  const [punchOutState, setPunchOutState] = useState<any>(null);
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -37,10 +160,32 @@ const Navbar = () => {
   const [cartCount, setCartCount] = useState(0);
   const [wishlistCount, setWishlistCount] = useState(0);
   const validUid = getValidUserId(user);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   useEffect(() => {
     refreshAuth();
   }, [refreshAuth]);
+
+  // Sync punchOut state from local storage (catches updates from AuthProvider setSAMLUser)
+  useEffect(() => {
+    const refreshPunch = () => setPunchOutState(getPunchOutIdentity());
+    refreshPunch();
+    window.addEventListener("storage", refreshPunch);
+    window.addEventListener("focus", refreshPunch);
+    const interval = setInterval(refreshPunch, 2000);
+    return () => {
+      window.removeEventListener("storage", refreshPunch);
+      window.removeEventListener("focus", refreshPunch);
+      clearInterval(interval);
+    };
+  }, []);
+
+  // Compute identity — always use punchOut state (live) first, then context values
+  const identity = resolveFullIdentity(
+    user,
+    samlUser,
+    punchOutState || punchOutIdentity,
+  );
 
   useEffect(() => {
     // Use guest/localStorage mode when NO valid UUID user (logged out or SSO without Supabase session)
@@ -117,6 +262,12 @@ const Navbar = () => {
   const handleSignOut = () => {
     // --- Synchronous, guaranteed redirect BEFORE any async work ---
     try {
+      // 0. Clear PunchOut session first
+      clearPunchOutData();
+      setPunchOutState(null);
+    } catch {}
+
+    try {
       // 0. Clear SAML session (Barclays IdP) first
       clearSAMLUser();
     } catch {}
@@ -136,7 +287,7 @@ const Navbar = () => {
     } catch {}
 
     // Show toast first
-    try { toast.success("Logged out of Renew Circuits"); } catch {}
+    try { toast.success("Signed out of Dev IT Serv"); } catch {}
 
     // FIRE REDIRECT SYNCHRONOUSLY - nothing can block this
     // window.location.replace REPLACES browser history so back button can't return to protected page
@@ -236,40 +387,146 @@ const Navbar = () => {
                 </Link>
               )}
               {user ? (
-                <div className="flex items-center gap-2">
-                  {isAdminUser && (
-                    <Link to="/admin" className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-muted">
-                      <Avatar className="h-8 w-8">
-                        <AvatarFallback className="bg-gradient-to-br from-emerald-500 to-teal-600 text-white text-xs font-bold">
-                          {(samlUser?.full_name || displayName(user) || user.email || "U").charAt(0).toUpperCase()}
-                        </AvatarFallback>
-                      </Avatar>
-                      <span className="text-sm font-medium">{samlUser?.full_name || displayName(user)}</span>
-                    </Link>
-                  )}
-                  {!isAdminUser && (
-                    <div className="flex items-center gap-2 px-2 py-1 rounded-md">
-                      <Avatar className="h-8 w-8">
-                        <AvatarFallback className="bg-gradient-to-br from-blue-500 to-indigo-600 text-white text-xs font-bold">
-                          {(samlUser?.full_name || displayName(user) || user.email || "U").charAt(0).toUpperCase()}
-                        </AvatarFallback>
-                      </Avatar>
-                      <span className="text-sm font-medium">{samlUser?.full_name || displayName(user)}</span>
-                      {samlUser?.role && (
-                        <Badge variant="outline" className="ml-1 text-[10px] px-1.5 py-0 border-blue-200 text-blue-700 capitalize bg-blue-50">
-                          {samlUser.role}
-                        </Badge>
-                      )}
-                    </div>
-                  )}
+                <div className="relative flex items-center gap-2">
+                  {/* COUPA-STYLE PROFILE BUTTON (opens dropdown) */}
                   <button
-                    onClick={handleSignOut}
-                    onMouseDown={(e) => { e.preventDefault(); handleSignOut(); }}
-                    className="p-2 text-foreground/70 hover:text-destructive transition-colors"
-                    title="Sign out"
+                    onClick={() => setProfileOpen(!profileOpen)}
+                    onBlur={() => setTimeout(() => setProfileOpen(false), 180)}
+                    className="flex items-center gap-2 pl-2 pr-3 py-1 rounded-full border border-slate-200 hover:border-accent hover:bg-accent/5 transition-all focus:outline-none focus:ring-2 focus:ring-accent/30"
+                    title="User Menu"
                   >
-                    <LogOut className="h-5 w-5" />
+                    <Avatar className="h-8 w-8 ring-2 ring-white shadow-sm">
+                      <AvatarFallback className={`${identity.avatar_class} text-xs font-bold`}>
+                        {identity.initials}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="hidden sm:flex flex-col items-start leading-tight">
+                      <span className="text-sm font-semibold text-slate-800">
+                        {identity.display_name}
+                      </span>
+                      <span className="text-[10px] text-slate-500 font-medium">
+                        {identity.source_icon === "punchout" ? "Coupa PunchOut" : identity.source_icon === "saml" ? "Barclays SSO" : identity.email}
+                      </span>
+                    </div>
                   </button>
+
+                  {/* Coupa-style profile popup */}
+                  <AnimatePresence>
+                    {profileOpen && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                        transition={{ duration: 0.15 }}
+                        className="absolute right-0 top-full mt-2 w-[320px] rounded-xl shadow-2xl border border-slate-200 bg-white z-[60] overflow-hidden"
+                      >
+                        {/* Header: avatar + name + source badge */}
+                        <div className="p-4 bg-gradient-to-br from-slate-50 to-white border-b border-slate-100">
+                          <div className="flex items-start gap-3">
+                            <Avatar className="h-14 w-14 ring-2 ring-white shadow-md">
+                              <AvatarFallback className={`${identity.avatar_class} text-lg font-bold`}>
+                                {identity.initials}
+                              </AvatarFallback>
+                            </Avatar>
+                            <div className="flex-1 min-w-0">
+                              <h3 className="text-base font-bold text-slate-900 leading-tight truncate">
+                                {identity.display_name}
+                              </h3>
+                              <p className="text-xs text-slate-500 mt-0.5 truncate">{identity.email}</p>
+                              <div className="flex items-center gap-2 mt-2 flex-wrap">
+                                <Badge variant="outline" className={`text-[10px] px-2 py-0.5 border ${identity.role_class}`}>
+                                  {identity.role_label}
+                                </Badge>
+                                {(identity.source_icon === "punchout" || identity.source_icon === "saml") && (
+                                  <Badge variant="outline" className="text-[10px] px-2 py-0.5 border-emerald-200 text-emerald-700 bg-emerald-50 flex items-center gap-1">
+                                    <Building2 className="h-3 w-3" />
+                                    {identity.source_icon === "punchout" ? "Coupa PunchOut" : "Barclays SSO"}
+                                  </Badge>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Info rows: Employee ID, Department etc. */}
+                        {(identity.employee_id || identity.department || isPunchOutSession) && (
+                          <div className="px-4 py-3 space-y-1.5 border-b border-slate-100">
+                            {identity.employee_id && (
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-slate-500 flex items-center gap-1.5">
+                                  <User className="h-3.5 w-3.5" />
+                                  Employee ID
+                                </span>
+                                <span className="font-semibold text-slate-700">{identity.employee_id}</span>
+                              </div>
+                            )}
+                            {identity.department && (
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-slate-500 flex items-center gap-1.5">
+                                  <Building2 className="h-3.5 w-3.5" />
+                                  Department
+                                </span>
+                                <span className="font-semibold text-slate-700">{identity.department}</span>
+                              </div>
+                            )}
+                            {isPunchOutSession && (
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-slate-500 flex items-center gap-1.5">
+                                  <ShoppingBag className="h-3.5 w-3.5" />
+                                  Order Method
+                                </span>
+                                <span className="font-semibold text-emerald-700">PunchOut to Coupa</span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Nav Links */}
+                        <div className="px-1 py-1.5">
+                          <Link
+                            to="/my-orders"
+                            onClick={() => setProfileOpen(false)}
+                            className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-slate-700 hover:bg-accent/10 hover:text-accent-foreground font-medium w-full text-left"
+                          >
+                            <ShoppingBag className="h-4 w-4 text-slate-500" />
+                            My Orders
+                          </Link>
+                          {isAdminUser && (
+                            <>
+                              <Link
+                                to="/admin"
+                                onClick={() => setProfileOpen(false)}
+                                className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-slate-700 hover:bg-accent/10 hover:text-accent-foreground font-medium w-full text-left"
+                              >
+                                <UserCog className="h-4 w-4 text-slate-500" />
+                                Admin Dashboard
+                              </Link>
+                              <Link
+                                to="/total-orders"
+                                onClick={() => setProfileOpen(false)}
+                                className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-slate-700 hover:bg-accent/10 hover:text-accent-foreground font-medium w-full text-left"
+                              >
+                                <Package className="h-4 w-4 text-slate-500" />
+                                All Orders
+                              </Link>
+                            </>
+                          )}
+                        </div>
+
+                        {/* Sign Out */}
+                        <div className="px-3 pb-3 pt-1 border-t border-slate-100 bg-slate-50/50">
+                          <button
+                            onClick={() => { setProfileOpen(false); handleSignOut(); }}
+                            onMouseDown={(e) => { e.preventDefault(); setProfileOpen(false); handleSignOut(); }}
+                            className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm w-full font-semibold text-destructive hover:bg-destructive/10"
+                          >
+                            <LogOut className="h-4 w-4" />
+                            Sign Out
+                          </button>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               ) : (
                 <Link to="/coupa-login">

@@ -3,14 +3,14 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { getSAMLUser, SAMLUserAttributes } from "@/lib/auth";
+import { getSAMLUser, SAMLUserAttributes, getPunchOutIdentity, PunchOutIdentity } from "@/lib/auth";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Search, ChevronLeft, ChevronRight, SlidersHorizontal, X, ShoppingCart, Check,
   Laptop, Smartphone, Headphones,
   Package, Star, Filter as FilterIcon, Shield, Users, Building2,
-  ArrowRight, Heart, Menu as MenuIcon, Home, LayoutGrid, BarChart3, ShoppingBag
+  ArrowRight, Heart, Menu as MenuIcon, Home, LayoutGrid, BarChart3, ShoppingBag, User
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -82,11 +82,123 @@ const formatCurrency = (n: number) => new Intl.NumberFormat("en-IN", {
   style: "currency", currency: "INR", maximumFractionDigits: 0,
 }).format(n);
 
+interface ResolvedUser {
+  display_name: string;
+  initials: string;
+  email: string;
+  role: string;
+  role_label: string;
+  avatar_class: string;
+  location?: string;
+  department?: string;
+  manager_email?: string;
+  employee_id?: string;
+  is_punchout: boolean;
+  source_label: string;
+}
+
+const resolveShopUser = (authUser: any, saml: any, punch: any): ResolvedUser => {
+  const fallback = {
+    display_name: "Barclays User",
+    initials: "BU",
+    email: "",
+    role: "requester",
+    role_label: "Requester",
+    avatar_class: "bg-gradient-to-br from-blue-500 to-indigo-600 text-white",
+    location: "Barclays Gurugram",
+    department: "IT Procurement",
+    is_punchout: false,
+    source_label: "Guest",
+  };
+
+  // 1) PunchOut session (HIGHEST PRIORITY)
+  if (punch?.email) {
+    const name = String(punch.full_name || punch.fullName || "");
+    const display = name || fallback.display_name;
+    const initParts = display.split(/\s+/).filter(Boolean).slice(0, 2);
+    const initials = initParts.map((s: string) => s[0]?.toUpperCase() || "").join("") || fallback.initials;
+    const role = String(punch.role || "requester").toLowerCase();
+    return {
+      display_name: display,
+      initials,
+      email: String(punch.email),
+      role,
+      role_label: role.charAt(0).toUpperCase() + role.slice(1),
+      avatar_class:
+        role === "admin"
+          ? "bg-gradient-to-br from-amber-500 via-orange-500 to-red-500 text-white"
+          : role === "approver"
+            ? "bg-gradient-to-br from-emerald-500 to-teal-600 text-white"
+            : fallback.avatar_class,
+      location: punch.location || fallback.location,
+      department: punch.department || fallback.department,
+      manager_email: punch.manager_email || punch.managerEmail,
+      employee_id: punch.employee_id || punch.employeeId,
+      is_punchout: true,
+      source_label: "Coupa PunchOut",
+    };
+  }
+
+  // 2) SAML session
+  if (saml?.email) {
+    const name = String(saml.full_name || "");
+    const display = name || fallback.display_name;
+    const initParts = display.split(/\s+/).filter(Boolean).slice(0, 2);
+    const initials = initParts.map((s: string) => s[0]?.toUpperCase() || "").join("") || fallback.initials;
+    const role = String(saml.role || "requester").toLowerCase();
+    return {
+      display_name: display,
+      initials,
+      email: String(saml.email),
+      role,
+      role_label: role.charAt(0).toUpperCase() + role.slice(1),
+      avatar_class:
+        role === "admin"
+          ? "bg-gradient-to-br from-amber-500 via-orange-500 to-red-500 text-white"
+          : role === "approver"
+            ? "bg-gradient-to-br from-emerald-500 to-teal-600 text-white"
+            : fallback.avatar_class,
+      location: saml.location || fallback.location,
+      department: saml.department || fallback.department,
+      manager_email: saml.manager_email,
+      employee_id: saml.employee_id,
+      is_punchout: false,
+      source_label: "Barclays SSO",
+    };
+  }
+
+  // 3) Supabase auth user fallback
+  if (authUser?.email) {
+    const prefix = String(authUser.email).split("@")[0] || "";
+    const display = prefix.replace(/[._-]/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase()) || fallback.display_name;
+    const initials = display.split(/\s+/).filter(Boolean).slice(0, 2).map((s: string) => s[0]?.toUpperCase() || "").join("") || fallback.initials;
+    const isAdmin = authUser.email === "prashant.sikarwar@ditserv.com" || authUser.email === "admin@ditserv.com";
+    const role = isAdmin ? "admin" : "requester";
+    return {
+      display_name: authUser.full_name || display,
+      initials,
+      email: String(authUser.email),
+      role,
+      role_label: role.charAt(0).toUpperCase() + role.slice(1),
+      avatar_class: isAdmin
+        ? "bg-gradient-to-br from-amber-500 via-orange-500 to-red-500 text-white"
+        : fallback.avatar_class,
+      location: fallback.location,
+      department: fallback.department,
+      is_punchout: false,
+      source_label: "Direct Login",
+    };
+  }
+
+  return fallback;
+};
+
 const ShopCatalog = () => {
   const { slug } = useParams<{ slug?: string }>();
   const navigate = useNavigate();
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, isPunchOutSession } = useAuth();
   const [samlUser, setSamlUser] = useState<(SAMLUserAttributes & { auto_created: boolean }) | null>(null);
+  const [punchUser, setPunchUser] = useState<PunchOutIdentity | null>(null);
 
   // UI state
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -104,7 +216,20 @@ const ShopCatalog = () => {
 
   useEffect(() => {
     setSamlUser(getSAMLUser());
+    setPunchUser(getPunchOutIdentity());
+    const onStore = () => {
+      setSamlUser(getSAMLUser());
+      setPunchUser(getPunchOutIdentity());
+    };
+    window.addEventListener("storage", onStore);
+    const iv = setInterval(onStore, 1500);
+    return () => {
+      window.removeEventListener("storage", onStore);
+      clearInterval(iv);
+    };
   }, []);
+
+  const shopUser = resolveShopUser(user, samlUser, punchUser);
 
   const validUid = getValidUserId(user);
 
@@ -381,7 +506,7 @@ const ShopCatalog = () => {
             <a className="px-3 py-1.5 rounded-md text-sm text-blue-100 hover:bg-white/10" href="/main">Home</a>
             <a className="px-3 py-1.5 rounded-md text-sm text-blue-100 hover:bg-white/10" href="/my-orders">Orders</a>
             <a className="px-3 py-1.5 rounded-md text-sm text-blue-100 hover:bg-white/10" href="/cart">Cart</a>
-            {(samlUser?.role === "approver" || samlUser?.role === "admin") && (
+            {(shopUser.role === "approver" || shopUser.role === "admin") && (
               <a className="px-3 py-1.5 rounded-md text-sm text-blue-100 hover:bg-white/10" href="/total-orders">Approvals</a>
             )}
           </nav>
@@ -426,28 +551,74 @@ const ShopCatalog = () => {
                 </span>
               )}
             </button>
-            <div className="flex items-center gap-2 pl-2 pr-1 py-1 rounded-md hover:bg-white/10">
-              <Avatar className="h-8 w-8 border border-white/20 bg-emerald-500">
-                <AvatarFallback className="bg-emerald-500 text-white text-[13px] font-bold">
-                  {samlUser?.full_name?.charAt(0) || user?.email?.charAt(0)?.toUpperCase() || "U"}
+            <div className="flex items-center gap-2 pl-3 pr-1.5 py-1 rounded-md hover:bg-white/10 transition border border-white/0 hover:border-white/20">
+              <Avatar className="h-8 w-8 border-2 border-white/25 shadow-sm">
+                <AvatarFallback className={`${shopUser.avatar_class} text-[13px] font-bold`}>
+                  {shopUser.initials || shopUser.display_name?.charAt(0) || shopUser.email?.charAt(0)?.toUpperCase() || "U"}
                 </AvatarFallback>
               </Avatar>
-              <div className="hidden sm:block leading-tight">
-                <div className="text-[13px] font-semibold text-white">
-                  {samlUser?.full_name || user?.email?.split("@")[0] || "Guest"}
+              <div className="hidden sm:block leading-tight text-left">
+                <div className="text-[13px] font-semibold text-white truncate max-w-[180px]">
+                  {shopUser.display_name || "Guest"}
                 </div>
-                {samlUser && (
-                  <div className="text-[11px] text-blue-200 flex items-center gap-1">
-                    <Shield className="w-3 h-3" />
-                    <span className="capitalize">{samlUser.role}</span>
-                    {samlUser.department && <span>· {samlUser.department}</span>}
-                  </div>
-                )}
+                <div className="text-[11px] text-blue-200 flex items-center gap-1">
+                  <Shield className="w-3 h-3" />
+                  <span className="capitalize">{shopUser.role_label}</span>
+                  <span>· {shopUser.source_label}</span>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </header>
+
+      {/* ========== COUPA STYLE WELCOME BANNER ========== */}
+      {(shopUser.email || isPunchOutSession) && (
+        <div className="bg-gradient-to-r from-[#F0F7FF] via-white to-white border-b border-blue-100">
+          <div className="px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className={`w-11 h-11 rounded-full flex items-center justify-center shadow-md ring-2 ring-white ${shopUser.avatar_class}`}>
+                <span className="font-bold text-sm">{shopUser.initials || shopUser.display_name?.charAt(0) || "U"}</span>
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-[#0A2540] leading-tight">
+                  Welcome, {shopUser.display_name}! 👋
+                </h2>
+                <p className="text-[12px] text-slate-500 flex items-center gap-2 mt-0.5">
+                  <span className="inline-flex items-center gap-1">
+                    <Building2 className="w-3 h-3 text-[#1D4ED8]" />
+                    {shopUser.department || "Procurement"} · {shopUser.location || "Barclays"}
+                  </span>
+                  {shopUser.is_punchout || isPunchOutSession ? (
+                    <Badge variant="outline" className="text-[10px] h-5 px-2 border-emerald-200 text-emerald-700 bg-emerald-50 flex items-center gap-1 font-medium">
+                      <ShoppingBag className="w-3 h-3" />
+                      Coupa PunchOut Session
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="text-[10px] h-5 px-2 border-blue-200 text-blue-700 bg-blue-50 font-medium">
+                      {shopUser.source_label}
+                    </Badge>
+                  )}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-4 text-[11px] text-slate-500">
+              {shopUser.employee_id && (
+                <span className="inline-flex items-center gap-1.5">
+                  <User className="w-3 h-3 text-slate-400" />
+                  Employee ID: <span className="font-semibold text-slate-700">{shopUser.employee_id}</span>
+                </span>
+              )}
+              {shopUser.manager_email && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Users className="w-3 h-3 text-slate-400" />
+                  Reports to: <span className="font-semibold text-slate-700 truncate max-w-[200px]">{shopUser.manager_email}</span>
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ========== BREADCRUMB + TITLE BAR ========== */}
       <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-4">
@@ -470,14 +641,14 @@ const ShopCatalog = () => {
                 {loadingProducts ? "Loading…" : `${filteredProducts.length} items`}
               </span>
             </h1>
-            {samlUser && (
+            {(shopUser.email) && (
               <div className="mt-1.5 flex flex-wrap items-center gap-4 text-xs text-slate-500">
-                <span className="inline-flex items-center gap-1.5"><Building2 className="w-3.5 h-3.5 text-[#1D4ED8]" /> Procurement · {samlUser.location || "Barclays Gurugram"}</span>
-                {samlUser.manager_email && (
-                  <span className="inline-flex items-center gap-1.5"><Users className="w-3.5 h-3.5 text-[#1D4ED8]" /> Reports to {samlUser.manager_email}</span>
+                <span className="inline-flex items-center gap-1.5"><Building2 className="w-3.5 h-3.5 text-[#1D4ED8]" /> Procurement · {shopUser.location || "Barclays Gurugram"}</span>
+                {shopUser.manager_email && (
+                  <span className="inline-flex items-center gap-1.5"><Users className="w-3.5 h-3.5 text-[#1D4ED8]" /> Reports to {shopUser.manager_email}</span>
                 )}
-                {samlUser.employee_id && (
-                  <span className="inline-flex items-center gap-1.5"><BarChart3 className="w-3.5 h-3.5 text-[#1D4ED8]" /> ID: {samlUser.employee_id}</span>
+                {shopUser.employee_id && (
+                  <span className="inline-flex items-center gap-1.5"><BarChart3 className="w-3.5 h-3.5 text-[#1D4ED8]" /> ID: {shopUser.employee_id}</span>
                 )}
               </div>
             )}

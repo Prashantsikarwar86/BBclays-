@@ -27,21 +27,25 @@ import TotalOrders from "./pages/TotalOrders";
 const queryClient = new QueryClient();
 
 const HomeRoute = () => {
-  const { user, loading } = useAuth();
+  const { user, loading, isPunchOutSession } = useAuth();
 
   if (loading) {
-    return <div className="flex items-center justify-center min-h-screen">Loading...</div>;
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen gap-4 bg-gradient-to-br from-blue-50 to-indigo-50">
+        <div className="w-16 h-16 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
+        <p className="text-slate-700 font-semibold text-lg">Initializing secure session...</p>
+      </div>
+    );
   }
 
-  // SAML-authenticated Barclays/Coupa users land on the Coupa-style shop catalog
   const saml = getSAMLUser();
   const coupa = getCoupaUser();
+  const hasPunchOut = !!localStorage.getItem("punchout_session_id");
 
-  if (saml) {
+  if (isPunchOutSession || saml || hasPunchOut) {
     return <Navigate to="/shop-catalog" replace />;
   }
   if (coupa || user) {
-    // Coupa-level SSO (testing env or dashboard) also has a direct path to catalog
     return <Navigate to={coupa?.isAdmin || user?.role === "admin" ? "/shop-catalog" : "/shop-catalog"} replace />;
   }
 

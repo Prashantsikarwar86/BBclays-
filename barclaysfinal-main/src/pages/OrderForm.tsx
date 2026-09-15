@@ -124,10 +124,28 @@ const OrderForm = () => {
       return;
     }
 
-    const effectiveUserId = user?.id || genUUID();
-
     setLoading(true);
+
     try {
+      // Validate inventory before placing order
+      const productIds = cartItems.map(item => item.products.id);
+      const { data: stockData, error: stockError } = await supabase
+        .from("products")
+        .select("id, name, stock")
+        .in("id", productIds);
+
+      if (stockError) {
+        throw new Error("Failed to verify inventory");
+      }
+
+      for (const item of cartItems) {
+        const productStock = stockData?.find(p => p.id === item.products.id)?.stock || 0;
+        if (productStock <= 0 || item.quantity > productStock) {
+          throw new Error(`Not enough stock for ${item.products.name}. Available: ${productStock}`);
+        }
+      }
+
+      const effectiveUserId = user?.id || genUUID();
       const orderId = generateOrderId();
 
       const orderPayload: any = {
@@ -190,8 +208,6 @@ const OrderForm = () => {
         try { await supabase.from("cart_items").delete().eq("user_id", validUidForClear); } catch {}
       }
       
-      const productIds = cartItems.map(item => item.products.id);
-
       // Clear purchased items from Wishlist
       if (validUidForClear) {
         try {

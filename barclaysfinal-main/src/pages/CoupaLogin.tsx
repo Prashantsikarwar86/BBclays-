@@ -13,7 +13,9 @@ const COUPA_USERS = {
   "arvinder.singh@dwmpl.com": "Admin123",
   "pankaj.sehgal@ditserv.com": "Admin123",
   "neeraj_1804@outlook.com": "Admin123",
-  "prashant.sikarwar@ditserv.com": "Shivi@21"
+  "prashant.sikarwar@ditserv.com": "Admin@123",
+  "admin@ditserv.com": "Admin@123",
+  "testuser@ditserv.com": "Test@1234"
 };
 
 const CoupaLogin = () => {
@@ -42,7 +44,7 @@ const CoupaLogin = () => {
     const expectedPassword = COUPA_USERS[normalizedEmail];
     
     if (!expectedPassword) {
-      toast.error(`Email "${normalizedEmail}" is not registered. Use one of: arvinder.singh@dwmpl.com, rk@ditserv.com, pankaj.sehgal@ditserv.com, neeraj_1804@outlook.com, prashant.sikarwar@ditserv.com`);
+      toast.error(`Email "${normalizedEmail}" is not registered. Use one of: arvinder.singh@dwmpl.com, rk@ditserv.com, pankaj.sehgal@ditserv.com, neeraj_1804@outlook.com, prashant.sikarwar@ditserv.com, admin@ditserv.com, testuser@ditserv.com`);
       setLoading(false);
       return;
     }
