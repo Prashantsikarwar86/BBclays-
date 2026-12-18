@@ -24,8 +24,8 @@ interface ProductForm {
 const emptyForm: ProductForm = { name: "", brand: "", model: "", ram: "", rom: "", category_id: "", description: "", price: "", original_price: "", discount_percent: "", stock: "", image_url: "", rating: "", reviews_count: "" };
 
 const BRANDS = [
-  "HP", "Dell", "Samsung", "Apple", "Lenovo", "ASUS", "Acer", "MSI", 
-  "Razer", "Microsoft", "Sony", "LG", "OnePlus", "Xiaomi", "Realme", 
+  "HP", "Dell", "Samsung", "Apple", "Lenovo", "ASUS", "Acer", "MSI",
+  "Razer", "Microsoft", "Sony", "LG", "OnePlus", "Xiaomi", "Realme",
   "Vivo", "OPPO", "Google", "Motorola", "Nothing", "Alienware", "Gigabyte"
 ].sort();
 
@@ -38,14 +38,14 @@ const AdminDashboard = () => {
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [metricFilter, setMetricFilter] = useState<"all" | "added" | "edited" | "deleted">("all");
   const [deletedTodayCount, setDeletedTodayCount] = useState(0);
-  const [deletedItems, setDeletedItems] = useState<{name: string, brand: string, price: number}[]>([]);
+  const [deletedItems, setDeletedItems] = useState<{ name: string, brand: string, price: number }[]>([]);
   const [sessionEdits, setSessionEdits] = useState(0);
   const [sessionEditedIds, setSessionEditedIds] = useState<string[]>([]);
   const [quickEditId, setQuickEditId] = useState<string | null>(null);
   const [quickPrice, setQuickPrice] = useState<string>("");
   const [orderFilter, setOrderFilter] = useState<"all" | "today" | "month">("all");
   const [customBrand, setCustomBrand] = useState(false);
-  
+
   // Enterprise Bulk Upload Wizard
   const [bulkWizardOpen, setBulkWizardOpen] = useState(false);
 
@@ -69,7 +69,7 @@ const AdminDashboard = () => {
           .limit(1)
           .maybeSingle();
         if (data) setDescMatch(data);
-      } catch {}
+      } catch { }
       finally { setDescMatchLoading(false); }
     }, 600);
   }, []);
@@ -113,11 +113,11 @@ const AdminDashboard = () => {
     const newCount = deletedTodayCount + 1;
     const newItem = item ? { name: item.name, brand: item.brand, price: item.price } : null;
     const newItems = newItem ? [...deletedItems, newItem] : deletedItems;
-    
+
     setDeletedTodayCount(newCount);
     setDeletedItems(newItems);
-    localStorage.setItem("admin_deleted_today", JSON.stringify({ 
-      date: new Date().toDateString(), 
+    localStorage.setItem("admin_deleted_today", JSON.stringify({
+      date: new Date().toDateString(),
       count: newCount,
       items: newItems
     }));
@@ -136,9 +136,9 @@ const AdminDashboard = () => {
 
   const { data: products, isLoading } = useQuery({
     queryKey: ["admin-products"],
-    queryFn: async () => { 
-      const { data } = await supabase.from("products").select("*, categories(name, slug)").order("created_at", { ascending: false }); 
-      return data || []; 
+    queryFn: async () => {
+      const { data } = await supabase.from("products").select("*, categories(name, slug)").order("created_at", { ascending: false });
+      return data || [];
     },
   });
 
@@ -148,7 +148,7 @@ const AdminDashboard = () => {
         .from("categories")
         .update({ name: "Accessories", slug: "accessories" })
         .eq("slug", "desktops");
-      
+
       if (error) throw error;
       toast.success("Categories synchronized successfully!");
       queryClient.invalidateQueries({ queryKey: ["categories"] });
@@ -222,17 +222,17 @@ const AdminDashboard = () => {
       const ratingNum = form.rating ? Math.max(0, Math.min(5, parseFloat(form.rating))) : 0;
       const reviewsNum = form.reviews_count ? Math.max(0, parseInt(form.reviews_count)) : 0;
       const payloadBase = {
-        name: form.name, 
-        brand: form.brand, 
+        name: form.name,
+        brand: form.brand,
         model: form.model || null,
         ram: form.ram || null,
         rom: form.rom || null,
         category_id: validCategoryId,
-        description: form.description, 
+        description: form.description,
         price: parseFloat(form.price) || 0,
         original_price: form.original_price ? parseFloat(form.original_price) : null,
         discount_percent: form.discount_percent ? parseFloat(form.discount_percent) : 0,
-        stock: parseInt(form.stock) || 0, 
+        stock: parseInt(form.stock) || 0,
         image_url: form.image_url || null,
         rating: ratingNum,
         reviews_count: reviewsNum,
@@ -243,7 +243,7 @@ const AdminDashboard = () => {
         ...(form.rom ? { rom: form.rom } : {}),
       };
       const payloadWithSpecs = { ...payloadBase, specifications: specs };
-      
+
       if (editingId) {
         // Try flat columns first (per user's latest SQL)
         const { error } = await supabase.from("products").update(payloadBase).eq("id", editingId);
@@ -290,15 +290,15 @@ const AdminDashboard = () => {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: async (id: string) => { 
+    mutationFn: async (id: string) => {
       const productToDelete = products?.find(p => p.id === id);
-      const { error } = await supabase.from("products").delete().eq("id", id); 
+      const { error } = await supabase.from("products").delete().eq("id", id);
       if (error) throw error;
       return productToDelete;
     },
-    onSuccess: (deletedProduct) => { 
-      queryClient.invalidateQueries({ queryKey: ["admin-products"] }); 
-      toast.success("Product deleted"); 
+    onSuccess: (deletedProduct) => {
+      queryClient.invalidateQueries({ queryKey: ["admin-products"] });
+      toast.success("Product deleted");
       incrementDelete(deletedProduct);
     },
   });
@@ -367,7 +367,7 @@ const AdminDashboard = () => {
 
       for (let i = 0; i < rawRows.length; i++) {
         const item = rawRows[i];
-        
+
         // Match category UUID
         const rawCat = (item.category || "").toLowerCase();
         let catId = catMap[rawCat] || null;
@@ -478,9 +478,9 @@ const AdminDashboard = () => {
             </div>
             <div className="flex items-center gap-4">
               {metricFilter !== "all" && (
-                <Button 
-                  variant="ghost" 
-                  size="sm" 
+                <Button
+                  variant="ghost"
+                  size="sm"
                   onClick={() => setMetricFilter("all")}
                   className="text-accent hover:text-accent/80 font-medium"
                 >
@@ -515,109 +515,109 @@ const AdminDashboard = () => {
                     <Plus className="h-4 w-4" /> Add Product
                   </Button>
                 </DialogTrigger>
-              <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-                <DialogHeader><DialogTitle className="font-display">{editingId ? "Edit Product" : "Add Product"}</DialogTitle></DialogHeader>
-                <div className="space-y-4">
-                  <div><Label>Name *</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="mt-1" /></div>
-                  <div>
-                    <Label>Category *</Label>
-                    <Select value={form.category_id} onValueChange={(v) => setForm({ ...form, category_id: v })}>
-                      <SelectTrigger className="mt-1">
-                        <SelectValue placeholder={isCategoriesLoading ? "Loading categories..." : "Select category"} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {categories?.map((c) => (
-                          <SelectItem key={c.id} value={c.id}>
-                            {c.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <Label>Brand *</Label>
-                    <Select 
-                      value={customBrand ? "__other__" : form.brand} 
-                      onValueChange={(v) => {
-                        if (v === "__other__") {
-                          setCustomBrand(true);
-                          setForm({ ...form, brand: "" });
-                        } else {
-                          setCustomBrand(false);
-                          setForm({ ...form, brand: v });
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="mt-1"><SelectValue placeholder="Select brand" /></SelectTrigger>
-                      <SelectContent>
-                        {BRANDS.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}
-                        <SelectItem value="__other__">Other</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    {customBrand && (
-                      <div className="mt-2">
-                        <Input 
-                          value={form.brand} 
-                          onChange={(e) => setForm({ ...form, brand: e.target.value })}
-                          placeholder="Type brand name"
-                        />
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <Label>Description</Label>
-                    <Textarea
-                      value={form.description}
-                      onChange={(e) => handleDescriptionChange(e.target.value)}
-                      className="mt-1"
-                      placeholder="Type a description — matching products will auto-fill the form"
-                    />
-                    {descMatchLoading && (
-                      <p className="text-xs text-muted-foreground mt-1 animate-pulse">🔍 Searching for matching products...</p>
-                    )}
-                    {descMatch && !descMatchLoading && (
-                      <div className="mt-2 p-3 bg-accent/10 border border-accent/30 rounded-lg flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-accent">Match found!</p>
-                          <p className="text-sm font-semibold text-foreground truncate">{descMatch.name} — {descMatch.brand}</p>
-                          <p className="text-xs text-muted-foreground">₹{Number(descMatch.price).toLocaleString()} · Stock: {descMatch.stock}</p>
+                <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+                  <DialogHeader><DialogTitle className="font-display">{editingId ? "Edit Product" : "Add Product"}</DialogTitle></DialogHeader>
+                  <div className="space-y-4">
+                    <div><Label>Name *</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="mt-1" /></div>
+                    <div>
+                      <Label>Category *</Label>
+                      <Select value={form.category_id} onValueChange={(v) => setForm({ ...form, category_id: v })}>
+                        <SelectTrigger className="mt-1">
+                          <SelectValue placeholder={isCategoriesLoading ? "Loading categories..." : "Select category"} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {categories?.map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {c.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label>Brand *</Label>
+                      <Select
+                        value={customBrand ? "__other__" : form.brand}
+                        onValueChange={(v) => {
+                          if (v === "__other__") {
+                            setCustomBrand(true);
+                            setForm({ ...form, brand: "" });
+                          } else {
+                            setCustomBrand(false);
+                            setForm({ ...form, brand: v });
+                          }
+                        }}
+                      >
+                        <SelectTrigger className="mt-1"><SelectValue placeholder="Select brand" /></SelectTrigger>
+                        <SelectContent>
+                          {BRANDS.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}
+                          <SelectItem value="__other__">Other</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      {customBrand && (
+                        <div className="mt-2">
+                          <Input
+                            value={form.brand}
+                            onChange={(e) => setForm({ ...form, brand: e.target.value })}
+                            placeholder="Type brand name"
+                          />
                         </div>
-                        <Button size="sm" onClick={() => applyDescMatch(descMatch)} className="bg-accent text-accent-foreground shrink-0 text-xs h-8">
-                          Auto-fill
-                        </Button>
-                      </div>
-                    )}
+                      )}
+                    </div>
+                    <div>
+                      <Label>Description</Label>
+                      <Textarea
+                        value={form.description}
+                        onChange={(e) => handleDescriptionChange(e.target.value)}
+                        className="mt-1"
+                        placeholder="Type a description — matching products will auto-fill the form"
+                      />
+                      {descMatchLoading && (
+                        <p className="text-xs text-muted-foreground mt-1 animate-pulse">🔍 Searching for matching products...</p>
+                      )}
+                      {descMatch && !descMatchLoading && (
+                        <div className="mt-2 p-3 bg-accent/10 border border-accent/30 rounded-lg flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-accent">Match found!</p>
+                            <p className="text-sm font-semibold text-foreground truncate">{descMatch.name} — {descMatch.brand}</p>
+                            <p className="text-xs text-muted-foreground">₹{Number(descMatch.price).toLocaleString()} · Stock: {descMatch.stock}</p>
+                          </div>
+                          <Button size="sm" onClick={() => applyDescMatch(descMatch)} className="bg-accent text-accent-foreground shrink-0 text-xs h-8">
+                            Auto-fill
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div><Label>Price (₹) *</Label><Input type="number" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} className="mt-1" /></div>
+                      <div><Label>Original Price</Label><Input type="number" value={form.original_price} onChange={(e) => setForm({ ...form, original_price: e.target.value })} className="mt-1" /></div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div><Label>Model</Label><Input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} className="mt-1" /></div>
+                      <div><Label>RAM</Label><Input value={form.ram} onChange={(e) => setForm({ ...form, ram: e.target.value })} className="mt-1" /></div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div><Label>ROM</Label><Input value={form.rom} onChange={(e) => setForm({ ...form, rom: e.target.value })} className="mt-1" /></div>
+                      <div><Label>Stock</Label><Input type="number" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} className="mt-1" /></div>
+                    </div>
+                    <div><Label>Image URL</Label><Input value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} placeholder="https://..." className="mt-1" /></div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div><Label>Rating (0-5)</Label><Input type="number" step="0.1" value={form.rating} onChange={(e) => setForm({ ...form, rating: e.target.value })} className="mt-1" /></div>
+                      <div><Label>Reviews Count</Label><Input type="number" value={form.reviews_count} onChange={(e) => setForm({ ...form, reviews_count: e.target.value })} className="mt-1" /></div>
+                    </div>
+                    <Button onClick={() => saveMutation.mutate()} disabled={!form.name || !form.brand || !form.price || saveMutation.isPending} className="w-full bg-accent text-accent-foreground font-semibold">
+                      {saveMutation.isPending ? "Saving..." : editingId ? "Update Product" : "Add Product"}
+                    </Button>
                   </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div><Label>Price (₹) *</Label><Input type="number" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} className="mt-1" /></div>
-                    <div><Label>Original Price</Label><Input type="number" value={form.original_price} onChange={(e) => setForm({ ...form, original_price: e.target.value })} className="mt-1" /></div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div><Label>Model</Label><Input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} className="mt-1" /></div>
-                    <div><Label>RAM</Label><Input value={form.ram} onChange={(e) => setForm({ ...form, ram: e.target.value })} className="mt-1" /></div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div><Label>ROM</Label><Input value={form.rom} onChange={(e) => setForm({ ...form, rom: e.target.value })} className="mt-1" /></div>
-                    <div><Label>Stock</Label><Input type="number" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} className="mt-1" /></div>
-                  </div>
-                  <div><Label>Image URL</Label><Input value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} placeholder="https://..." className="mt-1" /></div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div><Label>Rating (0-5)</Label><Input type="number" step="0.1" value={form.rating} onChange={(e) => setForm({ ...form, rating: e.target.value })} className="mt-1" /></div>
-                    <div><Label>Reviews Count</Label><Input type="number" value={form.reviews_count} onChange={(e) => setForm({ ...form, reviews_count: e.target.value })} className="mt-1" /></div>
-                  </div>
-                  <Button onClick={() => saveMutation.mutate()} disabled={!form.name || !form.brand || !form.price || saveMutation.isPending} className="w-full bg-accent text-accent-foreground font-semibold">
-                    {saveMutation.isPending ? "Saving..." : editingId ? "Update Product" : "Add Product"}
-                  </Button>
-                </div>
-              </DialogContent>
-            </Dialog>
+                </DialogContent>
+              </Dialog>
               <Button
-                  variant="outline"
-                  className="border-accent text-accent hover:bg-accent/5 gap-2 font-semibold"
-                  onClick={() => setBulkWizardOpen(true)}
-                >
-                  <Plus className="h-4 w-4" /> Bulk Upload
-                </Button>
+                variant="outline"
+                className="border-accent text-accent hover:bg-accent/5 gap-2 font-semibold"
+                onClick={() => setBulkWizardOpen(true)}
+              >
+                <Plus className="h-4 w-4" /> Bulk Upload
+              </Button>
             </div>
           </div>
 
@@ -629,65 +629,65 @@ const AdminDashboard = () => {
           />
 
 
-        <div className="grid md:grid-cols-4 gap-6 mb-10">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="bg-card border border-border rounded-xl p-6 card-shadow cursor-pointer hover:card-shadow-hover transition-all"
-            whileHover={{ y: -2, scale: 1.01 }}
-            whileTap={{ scale: 0.99 }}
-            onClick={handleShowTotalProducts}
-            role="button"
-            tabIndex={0}
-          >
-            <Package className="h-6 w-6 text-accent mb-3" />
-            <p className="text-sm text-muted-foreground">Total Products</p>
-            <p className="text-3xl font-display font-bold text-foreground">{products?.length || 0}</p>
-          </motion.div>
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="bg-card border border-border rounded-xl p-6 card-shadow cursor-pointer hover:card-shadow-hover transition-all"
-            whileHover={{ y: -2, scale: 1.01 }}
-            whileTap={{ scale: 0.99 }}
-            onClick={handleShowOrdersAll}
-            role="button"
-            tabIndex={0}
-          >
-            <ShoppingBag className="h-6 w-6 text-accent mb-3" />
-            <p className="text-sm text-muted-foreground">Total Orders</p>
-            <p className="text-3xl font-display font-bold text-foreground">{orders?.length || 0}</p>
-          </motion.div>
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="bg-card border border-border rounded-xl p-6 card-shadow cursor-pointer hover:card-shadow-hover transition-all"
-            whileHover={{ y: -2, scale: 1.01 }}
-            whileTap={{ scale: 0.99 }}
-            onClick={handleShowOrdersToday}
-            role="button"
-            tabIndex={0}
-          >
-            <BarChart3 className="h-6 w-6 text-accent mb-3" />
-            <p className="text-sm text-muted-foreground">Today's Orders</p>
-            <p className="text-3xl font-display font-bold text-foreground">{todayOrders.length}</p>
-          </motion.div>
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="bg-card border border-border rounded-xl p-6 card-shadow cursor-pointer hover:card-shadow-hover transition-all"
-            whileHover={{ y: -2, scale: 1.01 }}
-            whileTap={{ scale: 0.99 }}
-            onClick={handleShowOrdersMonth}
-            role="button"
-            tabIndex={0}
-          >
-            <BarChart3 className="h-6 w-6 text-accent mb-3" />
-            <p className="text-sm text-muted-foreground">Monthly Orders</p>
-            <p className="text-3xl font-display font-bold text-foreground">{monthOrders.length}</p>
-          </motion.div>
-        </div>
-          
+          <div className="grid md:grid-cols-4 gap-6 mb-10">
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="bg-card border border-border rounded-xl p-6 card-shadow cursor-pointer hover:card-shadow-hover transition-all"
+              whileHover={{ y: -2, scale: 1.01 }}
+              whileTap={{ scale: 0.99 }}
+              onClick={handleShowTotalProducts}
+              role="button"
+              tabIndex={0}
+            >
+              <Package className="h-6 w-6 text-accent mb-3" />
+              <p className="text-sm text-muted-foreground">Total Products</p>
+              <p className="text-3xl font-display font-bold text-foreground">{products?.length || 0}</p>
+            </motion.div>
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="bg-card border border-border rounded-xl p-6 card-shadow cursor-pointer hover:card-shadow-hover transition-all"
+              whileHover={{ y: -2, scale: 1.01 }}
+              whileTap={{ scale: 0.99 }}
+              onClick={handleShowOrdersAll}
+              role="button"
+              tabIndex={0}
+            >
+              <ShoppingBag className="h-6 w-6 text-accent mb-3" />
+              <p className="text-sm text-muted-foreground">Total Orders</p>
+              <p className="text-3xl font-display font-bold text-foreground">{orders?.length || 0}</p>
+            </motion.div>
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="bg-card border border-border rounded-xl p-6 card-shadow cursor-pointer hover:card-shadow-hover transition-all"
+              whileHover={{ y: -2, scale: 1.01 }}
+              whileTap={{ scale: 0.99 }}
+              onClick={handleShowOrdersToday}
+              role="button"
+              tabIndex={0}
+            >
+              <BarChart3 className="h-6 w-6 text-accent mb-3" />
+              <p className="text-sm text-muted-foreground">Today's Orders</p>
+              <p className="text-3xl font-display font-bold text-foreground">{todayOrders.length}</p>
+            </motion.div>
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="bg-card border border-border rounded-xl p-6 card-shadow cursor-pointer hover:card-shadow-hover transition-all"
+              whileHover={{ y: -2, scale: 1.01 }}
+              whileTap={{ scale: 0.99 }}
+              onClick={handleShowOrdersMonth}
+              role="button"
+              tabIndex={0}
+            >
+              <BarChart3 className="h-6 w-6 text-accent mb-3" />
+              <p className="text-sm text-muted-foreground">Monthly Orders</p>
+              <p className="text-3xl font-display font-bold text-foreground">{monthOrders.length}</p>
+            </motion.div>
+          </div>
+
           {/* Today Activity */}
           <div className="grid md:grid-cols-3 gap-6 mb-10">
             <motion.div
@@ -746,10 +746,10 @@ const AdminDashboard = () => {
           {/* Products table / Deleted list */}
           <div id="inventory-section" className="mb-4 flex items-center justify-between">
             <h2 className="text-xl font-display font-bold text-foreground">
-              {metricFilter === "deleted" ? "Recently Deleted Today" : 
-               metricFilter === "added" ? "Products Added Today" :
-               metricFilter === "edited" ? "Products Edited Today" :
-               "Master Inventory"}
+              {metricFilter === "deleted" ? "Recently Deleted Today" :
+                metricFilter === "added" ? "Products Added Today" :
+                  metricFilter === "edited" ? "Products Edited Today" :
+                    "Master Inventory"}
             </h2>
             {metricFilter !== "all" && (
               <span className="text-sm text-muted-foreground bg-muted px-2 py-1 rounded">
@@ -759,221 +759,221 @@ const AdminDashboard = () => {
           </div>
 
           <AnimatePresence mode="wait">
-          {metricFilter === "deleted" ? (
-            <div className="bg-card border border-border rounded-xl overflow-hidden card-shadow">
-              {deletedItems.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-border bg-muted/50 text-muted-foreground">
-                        <th className="text-left p-4 font-semibold">Product Name</th>
-                        <th className="text-left p-4 font-semibold">Brand</th>
-                        <th className="text-right p-4 font-semibold">Last Known Price</th>
-                        <th className="text-right p-4 font-semibold italic">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {deletedItems.map((item, idx) => (
-                        <tr key={idx} className="border-b border-border/50 opacity-70">
-                          <td className="p-4 font-medium text-foreground">{item.name}</td>
-                          <td className="p-4">{item.brand}</td>
-                          <td className="p-4 text-right">₹{item.price.toLocaleString()}</td>
-                          <td className="p-4 text-right text-destructive font-medium uppercase text-[10px]">Deleted</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="text-center py-12">
-                  <Trash2 className="h-12 w-12 mx-auto mb-3 text-muted-foreground/20" />
-                  <p className="text-muted-foreground">No deletions recorded in this session yet.</p>
-                </div>
-              )}
-            </div>
-          ) : metricFilter === "added" ? (
-            <div className="space-y-6">
-              <div className="bg-accent/5 border border-accent/20 rounded-xl p-6">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="p-2 bg-accent/10 rounded-lg">
-                    <Plus className="h-5 w-5 text-accent" />
-                  </div>
-                  <h3 className="text-lg font-display font-bold text-foreground">New Arrivals Today</h3>
-                </div>
-                <p className="text-sm text-muted-foreground">Showing only products added to the catalog today, {today}.</p>
-              </div>
-              {filteredProducts.length > 0 ? (
-                <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {filteredProducts.map((p) => (
-                    <motion.div 
-                      key={p.id} 
-                      initial={{ opacity: 0, scale: 0.95 }} 
-                      animate={{ opacity: 1, scale: 1 }}
-                      className="bg-card border border-border rounded-xl p-4 card-shadow flex gap-4 items-center"
-                    >
-                      <div className="w-16 h-16 bg-muted rounded-lg overflow-hidden flex-shrink-0">
-                        {p.image_url ? <img src={p.image_url} alt="" className="w-full h-full object-cover" /> : <Package className="w-full h-full p-4 text-muted-foreground/20" />}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-[10px] font-bold text-accent uppercase tracking-wider">{p.brand}</p>
-                        <h4 className="font-semibold text-foreground truncate">{p.name}</h4>
-                        <p className="text-sm font-bold text-foreground">₹{Number(p.price).toLocaleString()}</p>
-                      </div>
-                      <button onClick={() => editProduct(p)} className="p-2 hover:bg-muted rounded-full text-muted-foreground transition-colors">
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                    </motion.div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-12 bg-card border border-border rounded-xl">
-                  <Package className="h-12 w-12 mx-auto mb-3 text-muted-foreground/30" />
-                  <p className="text-muted-foreground">No new products added today yet.</p>
-                </div>
-              )}
-            </div>
-          ) : metricFilter === "edited" ? (
-            <div className="space-y-6">
-              <div className="bg-secondary/5 border border-secondary/20 rounded-xl p-6">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="p-2 bg-secondary/10 rounded-lg">
-                    <Pencil className="h-5 w-5 text-secondary-foreground" />
-                  </div>
-                  <h3 className="text-lg font-display font-bold text-foreground">Recent Updates Today</h3>
-                </div>
-                <p className="text-sm text-muted-foreground">Reviewing products that received price or detail updates today.</p>
-              </div>
-              {filteredProducts.length > 0 ? (
-                <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
+            {metricFilter === "deleted" ? (
+              <div className="bg-card border border-border rounded-xl overflow-hidden card-shadow">
+                {deletedItems.length > 0 ? (
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
                       <thead>
-                        <tr className="border-b border-border bg-muted/30">
-                          <th className="text-left p-4 font-semibold">Modified Product</th>
+                        <tr className="border-b border-border bg-muted/50 text-muted-foreground">
+                          <th className="text-left p-4 font-semibold">Product Name</th>
                           <th className="text-left p-4 font-semibold">Brand</th>
-                          <th className="text-right p-4 font-semibold">Current Price</th>
-                          <th className="text-right p-4 font-semibold">Action</th>
+                          <th className="text-right p-4 font-semibold">Last Known Price</th>
+                          <th className="text-right p-4 font-semibold italic">Status</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {filteredProducts.map((p) => (
-                          <tr key={p.id} className="border-b border-border/50 hover:bg-muted/20">
-                            <td className="p-4">
-                              <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 bg-muted rounded overflow-hidden">
-                                  {p.image_url && <img src={p.image_url} alt="" className="w-full h-full object-cover" />}
-                                </div>
-                                <span className="font-medium truncate max-w-[200px]">{p.name}</span>
-                              </div>
-                            </td>
-                            <td className="p-4 text-muted-foreground">{p.brand}</td>
-                            <td className="p-4 text-right font-bold">₹{Number(p.price).toLocaleString()}</td>
-                            <td className="p-4 text-right">
-                              <Button variant="ghost" size="sm" onClick={() => editProduct(p)} className="h-8 w-8 p-0">
-                                <Pencil className="h-3 w-3" />
-                              </Button>
-                            </td>
+                        {deletedItems.map((item, idx) => (
+                          <tr key={idx} className="border-b border-border/50 opacity-70">
+                            <td className="p-4 font-medium text-foreground">{item.name}</td>
+                            <td className="p-4">{item.brand}</td>
+                            <td className="p-4 text-right">₹{item.price.toLocaleString()}</td>
+                            <td className="p-4 text-right text-destructive font-medium uppercase text-[10px]">Deleted</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
-                </div>
-              ) : (
-                <div className="text-center py-12 bg-card border border-border rounded-xl">
-                  <Pencil className="h-12 w-12 mx-auto mb-3 text-muted-foreground/30" />
-                  <p className="text-muted-foreground">No products edited today yet.</p>
-                </div>
-              )}
-            </div>
-          ) : (
-            <>
-              {isLoading ? (
-                <div className="space-y-3">{[...Array(5)].map((_, i) => <div key={i} className="h-16 bg-muted rounded-lg animate-pulse" />)}</div>
-              ) : filteredProducts && filteredProducts.length > 0 ? (
-                <div className="bg-card border border-border rounded-xl overflow-hidden card-shadow">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-border bg-muted/50">
-                          <th className="text-left p-4 font-display font-semibold text-foreground">Product</th>
-                          <th className="text-left p-4 font-display font-semibold text-foreground">Brand</th>
-                          <th className="text-left p-4 font-display font-semibold text-foreground">Category</th>
-                          <th className="text-right p-4 font-display font-semibold text-foreground">Price</th>
-                          <th className="text-right p-4 font-display font-semibold text-foreground">Stock</th>
-                          <th className="text-right p-4 font-display font-semibold text-foreground">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredProducts.map((p) => (
-                          <tr key={p.id} className="border-b border-border/50 hover:bg-muted/30 transition-colors">
-                            <td className="p-4">
-                              <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 bg-muted rounded overflow-hidden flex-shrink-0">
-                                  {p.image_url ? <img src={p.image_url} alt="" className="w-full h-full object-cover" /> : null}
-                                </div>
-                                <span className="font-medium text-foreground truncate max-w-[200px]">{p.name}</span>
-                              </div>
-                            </td>
-                            <td className="p-4 text-muted-foreground">{p.brand}</td>
-                            <td className="p-4 text-muted-foreground">
-                              {((p.categories as any)?.name === "Desktops" ? "Accessories" : (p.categories as any)?.name) || "—"}
-                            </td>
-                            <td className="p-4 text-right font-semibold text-foreground">
-                              ₹{Number(p.price).toLocaleString()}
-                              <button onClick={() => { setQuickEditId(p.id); setQuickPrice(String(p.price)); }} className="ml-2 p-1.5 hover:bg-accent/10 rounded text-accent"><Pencil className="h-4 w-4" /></button>
-                            </td>
-                            <td className="p-4 text-right text-muted-foreground">{p.stock}</td>
-                            <td className="p-4 text-right">
-                              <div className="flex justify-end gap-2">
-                                <button onClick={() => editProduct(p)} className="p-1.5 hover:bg-accent/10 rounded text-accent"><Pencil className="h-4 w-4" /></button>
-                                <button onClick={() => { if (confirm("Delete this product?")) deleteMutation.mutate(p.id); }} className="p-1.5 hover:bg-destructive/10 rounded text-destructive"><Trash2 className="h-4 w-4" /></button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                ) : (
+                  <div className="text-center py-12">
+                    <Trash2 className="h-12 w-12 mx-auto mb-3 text-muted-foreground/20" />
+                    <p className="text-muted-foreground">No deletions recorded in this session yet.</p>
                   </div>
+                )}
+              </div>
+            ) : metricFilter === "added" ? (
+              <div className="space-y-6">
+                <div className="bg-accent/5 border border-accent/20 rounded-xl p-6">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="p-2 bg-accent/10 rounded-lg">
+                      <Plus className="h-5 w-5 text-accent" />
+                    </div>
+                    <h3 className="text-lg font-display font-bold text-foreground">New Arrivals Today</h3>
+                  </div>
+                  <p className="text-sm text-muted-foreground">Showing only products added to the catalog today, {today}.</p>
                 </div>
-              ) : (
-                <div className="text-center py-12 bg-card border border-border rounded-xl">
-                  <Package className="h-12 w-12 mx-auto mb-3 text-muted-foreground/30" />
-                  <p className="text-muted-foreground">No products found for this filter.</p>
+                {filteredProducts.length > 0 ? (
+                  <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {filteredProducts.map((p) => (
+                      <motion.div
+                        key={p.id}
+                        initial={{ opacity: 0, scale: 0.95 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        className="bg-card border border-border rounded-xl p-4 card-shadow flex gap-4 items-center"
+                      >
+                        <div className="w-16 h-16 bg-muted rounded-lg overflow-hidden flex-shrink-0">
+                          {p.image_url ? <img src={p.image_url} alt="" className="w-full h-full object-cover" /> : <Package className="w-full h-full p-4 text-muted-foreground/20" />}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[10px] font-bold text-accent uppercase tracking-wider">{p.brand}</p>
+                          <h4 className="font-semibold text-foreground truncate">{p.name}</h4>
+                          <p className="text-sm font-bold text-foreground">₹{Number(p.price).toLocaleString()}</p>
+                        </div>
+                        <button onClick={() => editProduct(p)} className="p-2 hover:bg-muted rounded-full text-muted-foreground transition-colors">
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                      </motion.div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-12 bg-card border border-border rounded-xl">
+                    <Package className="h-12 w-12 mx-auto mb-3 text-muted-foreground/30" />
+                    <p className="text-muted-foreground">No new products added today yet.</p>
+                  </div>
+                )}
+              </div>
+            ) : metricFilter === "edited" ? (
+              <div className="space-y-6">
+                <div className="bg-secondary/5 border border-secondary/20 rounded-xl p-6">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="p-2 bg-secondary/10 rounded-lg">
+                      <Pencil className="h-5 w-5 text-secondary-foreground" />
+                    </div>
+                    <h3 className="text-lg font-display font-bold text-foreground">Recent Updates Today</h3>
+                  </div>
+                  <p className="text-sm text-muted-foreground">Reviewing products that received price or detail updates today.</p>
                 </div>
-              )}
-            </>
-          )}
+                {filteredProducts.length > 0 ? (
+                  <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b border-border bg-muted/30">
+                            <th className="text-left p-4 font-semibold">Modified Product</th>
+                            <th className="text-left p-4 font-semibold">Brand</th>
+                            <th className="text-right p-4 font-semibold">Current Price</th>
+                            <th className="text-right p-4 font-semibold">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredProducts.map((p) => (
+                            <tr key={p.id} className="border-b border-border/50 hover:bg-muted/20">
+                              <td className="p-4">
+                                <div className="flex items-center gap-3">
+                                  <div className="w-8 h-8 bg-muted rounded overflow-hidden">
+                                    {p.image_url && <img src={p.image_url} alt="" className="w-full h-full object-cover" />}
+                                  </div>
+                                  <span className="font-medium truncate max-w-[200px]">{p.name}</span>
+                                </div>
+                              </td>
+                              <td className="p-4 text-muted-foreground">{p.brand}</td>
+                              <td className="p-4 text-right font-bold">₹{Number(p.price).toLocaleString()}</td>
+                              <td className="p-4 text-right">
+                                <Button variant="ghost" size="sm" onClick={() => editProduct(p)} className="h-8 w-8 p-0">
+                                  <Pencil className="h-3 w-3" />
+                                </Button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-center py-12 bg-card border border-border rounded-xl">
+                    <Pencil className="h-12 w-12 mx-auto mb-3 text-muted-foreground/30" />
+                    <p className="text-muted-foreground">No products edited today yet.</p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                {isLoading ? (
+                  <div className="space-y-3">{[...Array(5)].map((_, i) => <div key={i} className="h-16 bg-muted rounded-lg animate-pulse" />)}</div>
+                ) : filteredProducts && filteredProducts.length > 0 ? (
+                  <div className="bg-card border border-border rounded-xl overflow-hidden card-shadow">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b border-border bg-muted/50">
+                            <th className="text-left p-4 font-display font-semibold text-foreground">Product</th>
+                            <th className="text-left p-4 font-display font-semibold text-foreground">Brand</th>
+                            <th className="text-left p-4 font-display font-semibold text-foreground">Category</th>
+                            <th className="text-right p-4 font-display font-semibold text-foreground">Price</th>
+                            <th className="text-right p-4 font-display font-semibold text-foreground">Stock</th>
+                            <th className="text-right p-4 font-display font-semibold text-foreground">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredProducts.map((p) => (
+                            <tr key={p.id} className="border-b border-border/50 hover:bg-muted/30 transition-colors">
+                              <td className="p-4">
+                                <div className="flex items-center gap-3">
+                                  <div className="w-10 h-10 bg-muted rounded overflow-hidden flex-shrink-0">
+                                    {p.image_url ? <img src={p.image_url} alt="" className="w-full h-full object-cover" /> : null}
+                                  </div>
+                                  <span className="font-medium text-foreground truncate max-w-[200px]">{p.name}</span>
+                                </div>
+                              </td>
+                              <td className="p-4 text-muted-foreground">{p.brand}</td>
+                              <td className="p-4 text-muted-foreground">
+                                {((p.categories as any)?.name === "Desktops" ? "Accessories" : (p.categories as any)?.name) || "—"}
+                              </td>
+                              <td className="p-4 text-right font-semibold text-foreground">
+                                ₹{Number(p.price).toLocaleString()}
+                                <button onClick={() => { setQuickEditId(p.id); setQuickPrice(String(p.price)); }} className="ml-2 p-1.5 hover:bg-accent/10 rounded text-accent"><Pencil className="h-4 w-4" /></button>
+                              </td>
+                              <td className="p-4 text-right text-muted-foreground">{p.stock}</td>
+                              <td className="p-4 text-right">
+                                <div className="flex justify-end gap-2">
+                                  <button onClick={() => editProduct(p)} className="p-1.5 hover:bg-accent/10 rounded text-accent"><Pencil className="h-4 w-4" /></button>
+                                  <button onClick={() => { if (confirm("Delete this product?")) deleteMutation.mutate(p.id); }} className="p-1.5 hover:bg-destructive/10 rounded text-destructive"><Trash2 className="h-4 w-4" /></button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-center py-12 bg-card border border-border rounded-xl">
+                    <Package className="h-12 w-12 mx-auto mb-3 text-muted-foreground/30" />
+                    <p className="text-muted-foreground">No products found for this filter.</p>
+                  </div>
+                )}
+              </>
+            )}
           </AnimatePresence>
-        
-        {/* Quick Price Edit */}
-        <Dialog open={!!quickEditId} onOpenChange={(v) => { if (!v) { setQuickEditId(null); setQuickPrice(""); } }}>
-          <DialogContent className="max-w-sm">
-            <DialogHeader><DialogTitle className="font-display">Quick Price Update</DialogTitle></DialogHeader>
-            <div className="space-y-3">
-              <Label>New Price (₹)</Label>
-              <Input type="number" value={quickPrice} onChange={(e) => setQuickPrice(e.target.value)} />
-              <Button
-                onClick={async () => {
-                  if (!quickEditId) return;
-                  const val = parseFloat(quickPrice);
-                  if (isNaN(val) || val < 0) { toast.error("Enter a valid price"); return; }
-                  const { error } = await supabase.from("products").update({ price: val }).eq("id", quickEditId);
-                  if (error) { toast.error(error.message || "Failed to update price"); return; }
-                  toast.success("Price updated");
-                  setSessionEdits(s => s + 1);
-                  setSessionEditedIds(ids => quickEditId ? Array.from(new Set([...ids, quickEditId])) : ids);
-                  setQuickEditId(null);
-                  setQuickPrice("");
-                  queryClient.invalidateQueries({ queryKey: ["admin-products"] });
-                }}
-                className="w-full bg-secondary text-secondary-foreground hover:bg-secondary/90"
-              >
-                Save
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+
+          {/* Quick Price Edit */}
+          <Dialog open={!!quickEditId} onOpenChange={(v) => { if (!v) { setQuickEditId(null); setQuickPrice(""); } }}>
+            <DialogContent className="max-w-sm">
+              <DialogHeader><DialogTitle className="font-display">Quick Price Update</DialogTitle></DialogHeader>
+              <div className="space-y-3">
+                <Label>New Price (₹)</Label>
+                <Input type="number" value={quickPrice} onChange={(e) => setQuickPrice(e.target.value)} />
+                <Button
+                  onClick={async () => {
+                    if (!quickEditId) return;
+                    const val = parseFloat(quickPrice);
+                    if (isNaN(val) || val < 0) { toast.error("Enter a valid price"); return; }
+                    const { error } = await supabase.from("products").update({ price: val }).eq("id", quickEditId);
+                    if (error) { toast.error(error.message || "Failed to update price"); return; }
+                    toast.success("Price updated");
+                    setSessionEdits(s => s + 1);
+                    setSessionEditedIds(ids => quickEditId ? Array.from(new Set([...ids, quickEditId])) : ids);
+                    setQuickEditId(null);
+                    setQuickPrice("");
+                    queryClient.invalidateQueries({ queryKey: ["admin-products"] });
+                  }}
+                  className="w-full bg-secondary text-secondary-foreground hover:bg-secondary/90"
+                >
+                  Save
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
 
           <div id="orders-section" className="mt-12 mb-4 flex items-center justify-between">
             <h2 className="text-xl font-display font-bold text-foreground">Orders</h2>
@@ -1003,7 +1003,7 @@ const AdminDashboard = () => {
                   <tbody>
                     {filteredOrders.map((o) => (
                       <tr key={o.id} className="border-b border-border/50 hover:bg-muted/30 transition-colors">
-                        <td className="p-4 font-medium text-foreground">#{String(o.id).slice(0,8)}</td>
+                        <td className="p-4 font-medium text-foreground">#{String(o.id).slice(0, 8)}</td>
                         <td className="p-4 text-muted-foreground">{new Date(o.created_at).toLocaleDateString()}</td>
                         <td className="p-4 text-right">
                           <span className="inline-block px-2 py-1 bg-accent/10 text-accent text-[10px] font-semibold rounded-full capitalize">{o.status}</span>

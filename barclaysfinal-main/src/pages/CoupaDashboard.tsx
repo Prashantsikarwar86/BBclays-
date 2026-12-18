@@ -1,7 +1,7 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate, Navigate } from "react-router-dom";
-import { getCoupaUser, signOut, COUPA_AUTH_EVENT, createCoupaSSOToken, buildSAMLResponsePayload } from "@/lib/auth";
+import { getCoupaUser, signOut, COUPA_AUTH_EVENT, createCoupaSSOToken, buildSAMLResponsePayload, processSAMLACS, setSAMLUser } from "@/lib/auth";
 import { toast } from "sonner";
 
 const CoupaDashboard = () => {
@@ -43,28 +43,22 @@ const CoupaDashboard = () => {
     }
   };
 
-  const handleSingleSignOn = () => {
+  const handleSingleSignOn = async () => {
     if (!coupaUser) return;
-    toast.success("Redirecting through Barclays Identity Provider (SAML 2.0)...");
-
-    // PRODUCTION-LIKE FLOW: Coupa portal → Barclays IdP → SAML POST to our ACS
-    // Simulate IdP SAML 2.0 HTTP-POST binding response
     try {
       const { SAMLResponse, RelayState } = buildSAMLResponsePayload(coupaUser.email);
-      // Stash the POST body so the SPA can read it (since Vite doesn't have a real server).
-      // A real Node.js/Java/.NET backend would receive the POST form and call processSAMLACS server-side.
-      try { sessionStorage.setItem("pending_saml_post", JSON.stringify({ SAMLResponse, RelayState })); } catch {}
-      const target = `${window.location.origin}/auth/saml/acs?SAMLResponse=${encodeURIComponent(SAMLResponse)}&RelayState=${encodeURIComponent(RelayState || "/shop-catalog")}`;
-      try { window.location.href = target; }
-      catch (_a) { setTimeout(() => { window.location.href = target; }, 0); }
-    } catch (_b) {
-      // Simple fallback: Coupa-level SSO token handoff
-      const token = createCoupaSSOToken(coupaUser.email);
-      try { localStorage.setItem("coupa_sso_pending_token", token || ""); } catch {}
-      const target = token ? `${window.location.origin}/shop-catalog?sso_token=${encodeURIComponent(token)}` : `${window.location.origin}/shop-catalog`;
-      try { window.location.href = target; }
-      catch (_c) { setTimeout(() => { window.location.href = target; }, 0); }
+      await processSAMLACS(SAMLResponse, RelayState || "/shop-catalog");
+    } catch {
+      // Fallback local SAML set
+      const demoEmail = coupaUser.email;
+      setSAMLUser({
+        email: demoEmail,
+        full_name: demoEmail.split('@')[0],
+        employee_id: "EMP-" + Math.floor(Math.random() * 90000 + 10000),
+        role: "requester"
+      }, false, true);
     }
+    navigate("/shop-catalog", { replace: true });
   };
 
   return (

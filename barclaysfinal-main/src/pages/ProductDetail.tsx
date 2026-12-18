@@ -1,4 +1,4 @@
-import { useParams } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import Layout from "@/components/Layout";
@@ -21,6 +21,7 @@ interface GuestCartItem {
 
 const ProductDetail = () => {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const validUid = getValidUserId(user);
   const [quantity, setQuantity] = useState(1);
@@ -38,53 +39,47 @@ const ProductDetail = () => {
   });
 
   const addToCart = async () => {
-    if (!validUid) {
-      try {
-        setAdding(true);
-        const raw = localStorage.getItem("guest_cart");
-        const cart: GuestCartItem[] = raw ? JSON.parse(raw) : [];
-        const idx = cart.findIndex((i) => i.id === id);
-        if (idx >= 0) {
-          cart[idx].quantity = (cart[idx].quantity || 0) + quantity;
-        } else {
-          cart.push({
-            id: id!,
-            name: product?.name || "",
-            brand: product?.brand || "",
-            price: Number(product?.price || 0),
-            image_url: product?.image_url || null,
-            quantity,
-          });
-        }
-        localStorage.setItem("guest_cart", JSON.stringify(cart));
-        toast.success("Added to cart!");
-        window.dispatchEvent(new Event("cart_updated"));
-      } catch (err: any) {
-        toast.error(err?.message || "Failed to add to cart");
-      } finally {
-        setAdding(false);
-      }
-      return;
-    }
     try {
       setAdding(true);
-      const { data: existing, error: selErr } = await supabase
-        .from("cart_items")
-        .select("id, quantity")
-        .eq("user_id", validUid)
-        .eq("product_id", id!)
-        .maybeSingle();
-      if (selErr) throw selErr;
-      if (existing?.id) {
-        const newQty = (existing.quantity || 0) + quantity;
-        const { error: updErr } = await supabase.from("cart_items").update({ quantity: newQty }).eq("id", existing.id);
-        if (updErr) throw updErr;
+      const raw = localStorage.getItem("guest_cart");
+      const cart: GuestCartItem[] = raw ? JSON.parse(raw) : [];
+      const idx = cart.findIndex((i) => i.id === id);
+      if (idx >= 0) {
+        cart[idx].quantity = (cart[idx].quantity || 0) + quantity;
       } else {
-        const { error: insErr } = await supabase.from("cart_items").insert({ user_id: validUid, product_id: id!, quantity });
-        if (insErr) throw insErr;
+        cart.push({
+          id: id!,
+          name: product?.name || "",
+          brand: product?.brand || "",
+          price: Number(product?.price || 0),
+          image_url: product?.image_url || null,
+          quantity,
+        });
       }
-      toast.success("Added to cart!");
+      localStorage.setItem("guest_cart", JSON.stringify(cart));
       window.dispatchEvent(new Event("cart_updated"));
+
+      if (validUid) {
+        (async () => {
+          try {
+            const { data: existing } = await supabase
+              .from("cart_items")
+              .select("id, quantity")
+              .eq("user_id", validUid)
+              .eq("product_id", id!)
+              .maybeSingle();
+            if (existing?.id) {
+              const newQty = (existing.quantity || 0) + quantity;
+              await supabase.from("cart_items").update({ quantity: newQty }).eq("id", existing.id);
+            } else {
+              await supabase.from("cart_items").insert({ user_id: validUid, product_id: id!, quantity });
+            }
+          } catch {}
+        })();
+      }
+
+      toast.success("Added to cart!");
+      navigate("/cart");
     } catch (err: any) {
       toast.error(err?.message || "Failed to add to cart");
     } finally {

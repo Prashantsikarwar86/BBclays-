@@ -1,0 +1,38 @@
+version: '3.8'
+
+services:
+  # ==============================
+  # TESTING ENVIRONMENT (PORT 3000)
+  # ==============================
+  barclays-test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        BUILD_MODE: test
+    container_name: barclays-test
+    restart: unless-stopped
+    env_file:
+      - .env.development
+    ports:
+      - "3000:8080"
+    environment:
+      - PORT=8080
+
+  # ==============================
+  # PRODUCTION ENVIRONMENT (PORT 80)
+  # ==============================
+  barclays-prod:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        BUILD_MODE: prod
+    container_name: barclays-prod
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    ports:
+      - "80:8080"
+    environment:
+      - PORT=8080

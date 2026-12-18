@@ -13,13 +13,14 @@ const BrandScroller = () => {
   const handleError = (brand: string) => {
     setBroken((prev) => ({ ...prev, [brand]: true }));
   };
-  
+
   useEffect(() => {
     const step = () => {
       if (paused) return;
       const el = trackRef.current;
       if (!el) return;
       const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
+
       if (atEnd) {
         el.scrollTo({ left: 0 });
       } else {

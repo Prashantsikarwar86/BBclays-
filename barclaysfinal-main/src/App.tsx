@@ -24,7 +24,7 @@ import OrderForm from "./pages/OrderForm";
 import MyOrders from "./pages/MyOrders";
 import TotalOrders from "./pages/TotalOrders";
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient(); ``
 
 const HomeRoute = () => {
   const { user, loading, isPunchOutSession } = useAuth();
@@ -92,3 +92,4 @@ const App = () => (
 );
 
 export default App;
+8

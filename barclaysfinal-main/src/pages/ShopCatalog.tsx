@@ -287,8 +287,8 @@ const ShopCatalog = () => {
       cancelled = true;
       window.removeEventListener("cart_updated", onLoggedCart);
       window.removeEventListener("wishlist_updated", onLoggedWish);
-      try { supabase.removeChannel(cartSub); } catch {}
-      try { supabase.removeChannel(wishSub); } catch {}
+      try { supabase.removeChannel(cartSub); } catch { }
+      try { supabase.removeChannel(wishSub); } catch { }
     };
   }, [validUid]);
 
@@ -303,6 +303,7 @@ const ShopCatalog = () => {
       const { data } = await supabase.from("categories").select("*");
       return (data || []) as { id: string; name: string; slug: string; image_url?: string | null }[];
     },
+    refetchInterval: 3000,
   });
 
   const { data: products, isLoading: loadingProducts } = useQuery({
@@ -325,6 +326,7 @@ const ShopCatalog = () => {
       return (data || []) as Product[];
     },
     enabled: !!categories || activeCategorySlug === "all",
+    refetchInterval: 3000,
   });
 
   // Extract distinct brands from products for filter
@@ -379,53 +381,47 @@ const ShopCatalog = () => {
   const handleAddToCart = async (product: Product) => {
     setAddingId(product.id);
     setCartCount((c) => c + 1);
-    toast.success(`Added to cart: ${product.name}`, {
-      description: "Ready to checkout?",
-      action: { label: "Go to Cart →", onClick: goCart },
-      duration: 5000,
-    });
-    setTimeout(() => setAddingId(null), 400);
 
-    (async () => {
-      try {
-        if (!validUid) {
-          const raw = localStorage.getItem("guest_cart");
-          const items: any[] = raw ? JSON.parse(raw) : [];
-          const existing = items.find((i) => i.product_id === product.id || i.id === product.id);
-          if (existing) existing.quantity = (Number(existing.quantity) || 0) + 1;
-          else items.push({
-            id: product.id,
-            product_id: product.id,
-            quantity: 1,
-            price: Number(product.price || 0),
-            name: product.name,
-            brand: product.brand,
-            image_url: product.image_url,
-          });
-          localStorage.setItem("guest_cart", JSON.stringify(items));
-          window.dispatchEvent(new Event("cart_updated"));
-        } else {
-          const { data: existing, error: selErr } = await supabase.from("cart_items").select("id, quantity").eq("user_id", validUid).eq("product_id", product.id).maybeSingle();
-          if (selErr) throw selErr;
-          if (existing) {
-            const { error: updErr } = await supabase.from("cart_items").update({ quantity: existing.quantity + 1 }).eq("id", existing.id);
-            if (updErr) throw updErr;
-          } else {
-            const { error: insErr } = await supabase.from("cart_items").insert({
-              user_id: validUid,
-              product_id: product.id,
-              quantity: 1,
-            });
-            if (insErr) throw insErr;
-          }
-          window.dispatchEvent(new Event("cart_updated"));
-        }
-      } catch (err: any) {
-        setCartCount((c) => Math.max(0, c - 1));
-        toast.error(err?.message || "Failed to add to cart");
-        window.dispatchEvent(new Event("cart_updated"));
+    try {
+      // Always store in guest_cart so Cart page immediately reads it
+      const raw = localStorage.getItem("guest_cart");
+      const items: any[] = raw ? JSON.parse(raw) : [];
+      const existing = items.find((i) => i.product_id === product.id || i.id === product.id);
+      if (existing) existing.quantity = (Number(existing.quantity) || 0) + 1;
+      else items.push({
+        id: product.id,
+        product_id: product.id,
+        quantity: 1,
+        price: Number(product.price || 0),
+        name: product.name,
+        brand: product.brand,
+        image_url: product.image_url,
+      });
+      localStorage.setItem("guest_cart", JSON.stringify(items));
+      window.dispatchEvent(new Event("cart_updated"));
+
+      if (validUid) {
+        (async () => {
+          try {
+            const { data: dbExisting } = await supabase.from("cart_items").select("id, quantity").eq("user_id", validUid).eq("product_id", product.id).maybeSingle();
+            if (dbExisting) {
+              await supabase.from("cart_items").update({ quantity: dbExisting.quantity + 1 }).eq("id", dbExisting.id);
+            } else {
+              await supabase.from("cart_items").insert({
+                user_id: validUid,
+                product_id: product.id,
+                quantity: 1,
+              });
+            }
+          } catch { }
+        })();
       }
-    })();
+    } catch (err: any) {
+      console.warn("Cart add error:", err);
+    }
+
+    toast.success(`Added to cart: ${product.name}`);
+    navigate("/cart");
   };
 
   const handleAddToWishlist = async (product: Product) => {
@@ -435,7 +431,7 @@ const ShopCatalog = () => {
         const raw = localStorage.getItem("guest_wishlist");
         const items: any[] = raw ? JSON.parse(raw) : [];
         isDupLocal = !!items.find((i) => i.product_id === product.id || i.id === product.id);
-      } catch {}
+      } catch { }
     }
 
     setWishlistAddingId(product.id);
@@ -721,11 +717,10 @@ const ShopCatalog = () => {
                         setActiveCategorySlug(c.slug);
                         navigate(`/shop-catalog/${c.slug}`, { replace: true });
                       }}
-                      className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-sm transition ${
-                        isActive
-                          ? "bg-blue-50 text-[#1D4ED8] font-semibold border-l-4 border-[#1D4ED8] pl-[6px]"
-                          : "text-slate-700 hover:bg-slate-100"
-                      }`}
+                      className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-sm transition ${isActive
+                        ? "bg-blue-50 text-[#1D4ED8] font-semibold border-l-4 border-[#1D4ED8] pl-[6px]"
+                        : "text-slate-700 hover:bg-slate-100"
+                        }`}
                     >
                       <c.Icon className="w-4 h-4 shrink-0" />
                       <span className="flex-1 text-left">{c.name}</span>
@@ -790,11 +785,10 @@ const ShopCatalog = () => {
                   <button
                     key={r.value}
                     onClick={() => setMinRating(minRating === r.value ? null : r.value)}
-                    className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-md border text-sm transition ${
-                      minRating === r.value
-                        ? "border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]"
-                        : "border-transparent hover:bg-slate-50"
-                    }`}
+                    className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-md border text-sm transition ${minRating === r.value
+                      ? "border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]"
+                      : "border-transparent hover:bg-slate-50"
+                      }`}
                   >
                     <StarRating value={r.value} />
                     <span className="text-xs text-slate-500">{r.label}</span>
@@ -857,9 +851,8 @@ const ShopCatalog = () => {
                             navigate(`/shop-catalog/${c.slug}`);
                             setMobileFiltersOpen(false);
                           }}
-                          className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-sm ${
-                            activeCategorySlug === c.slug ? "bg-blue-50 text-[#1D4ED8] font-semibold" : "hover:bg-slate-100"
-                          }`}
+                          className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-sm ${activeCategorySlug === c.slug ? "bg-blue-50 text-[#1D4ED8] font-semibold" : "hover:bg-slate-100"
+                            }`}
                         >
                           <c.Icon className="w-4 h-4" /> {c.name}
                         </button>
@@ -895,9 +888,8 @@ const ShopCatalog = () => {
                         <button
                           key={r.value}
                           onClick={() => setMinRating(minRating === r.value ? null : r.value)}
-                          className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-md border ${
-                            minRating === r.value ? "border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]" : "border-transparent"
-                          }`}
+                          className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-md border ${minRating === r.value ? "border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]" : "border-transparent"
+                            }`}
                         >
                           <StarRating value={r.value} />
                           <span className="text-xs text-slate-500">{r.label}</span>
@@ -1093,11 +1085,10 @@ const ShopCatalog = () => {
                             <button
                               onClick={() => handleAddToWishlist(p)}
                               disabled={wishlistAddingId === p.id}
-                              className={`w-full sm:w-auto px-4 py-2 rounded-xl border-2 text-sm font-semibold transition flex items-center justify-center gap-2 shadow-sm ${
-                                wishlistAddingId === p.id
-                                  ? "bg-rose-50 border-rose-200 text-rose-700"
-                                  : "bg-rose-500 hover:bg-rose-600 border-rose-500 text-white"
-                              }`}
+                              className={`w-full sm:w-auto px-4 py-2 rounded-xl border-2 text-sm font-semibold transition flex items-center justify-center gap-2 shadow-sm ${wishlistAddingId === p.id
+                                ? "bg-rose-50 border-rose-200 text-rose-700"
+                                : "bg-rose-500 hover:bg-rose-600 border-rose-500 text-white"
+                                }`}
                               aria-label="Add to Wishlist"
                               title="Add to Wishlist"
                             >
@@ -1114,11 +1105,10 @@ const ShopCatalog = () => {
                             <Button
                               onClick={() => handleAddToCart(p)}
                               disabled={isAdding}
-                              className={`h-10 sm:w-full px-5 rounded-md font-semibold shadow-sm transition ${
-                                isAdding
-                                  ? "bg-emerald-500 text-white"
-                                  : "bg-[#1D4ED8] hover:bg-[#1741b0] text-white"
-                              }`}
+                              className={`h-10 sm:w-full px-5 rounded-md font-semibold shadow-sm transition ${isAdding
+                                ? "bg-emerald-500 text-white"
+                                : "bg-[#1D4ED8] hover:bg-[#1741b0] text-white"
+                                }`}
                             >
                               {isAdding ? (
                                 <span className="inline-flex items-center gap-2"><Check className="w-4 h-4" /> Added</span>
@@ -1213,11 +1203,10 @@ const ShopCatalog = () => {
                         <button
                           onClick={() => handleAddToWishlist(p)}
                           disabled={wishlistAddingId === p.id}
-                          className={`mt-2 h-8.5 w-full rounded-lg border-2 text-[12px] font-semibold transition flex items-center justify-center gap-1.5 shadow-sm ${
-                            wishlistAddingId === p.id
-                              ? "bg-rose-50 border-rose-200 text-rose-700"
-                              : "bg-rose-500 hover:bg-rose-600 border-rose-500 text-white"
-                          }`}
+                          className={`mt-2 h-8.5 w-full rounded-lg border-2 text-[12px] font-semibold transition flex items-center justify-center gap-1.5 shadow-sm ${wishlistAddingId === p.id
+                            ? "bg-rose-50 border-rose-200 text-rose-700"
+                            : "bg-rose-500 hover:bg-rose-600 border-rose-500 text-white"
+                            }`}
                           style={{ minHeight: "34px" }}
                           aria-label="Add to Wishlist"
                           title="Add to Wishlist"
@@ -1236,9 +1225,8 @@ const ShopCatalog = () => {
                           onClick={() => handleAddToCart(p)}
                           disabled={isAdding}
                           size="sm"
-                          className={`mt-2 h-9 w-full rounded-md font-semibold ${
-                            isAdding ? "bg-emerald-500 text-white" : "bg-[#1D4ED8] hover:bg-[#1741b0] text-white"
-                          }`}
+                          className={`mt-2 h-9 w-full rounded-md font-semibold ${isAdding ? "bg-emerald-500 text-white" : "bg-[#1D4ED8] hover:bg-[#1741b0] text-white"
+                            }`}
                         >
                           {isAdding ? <Check className="w-4 h-4 mr-1.5" /> : <ShoppingCart className="w-4 h-4 mr-1.5" />}
                           {isAdding ? "Added ✓" : "Add to Cart"}
@@ -1271,9 +1259,8 @@ const ShopCatalog = () => {
           {[1, 2, 3, 4].map((p) => (
             <button
               key={p}
-              className={`h-9 min-w-9 px-3 rounded-md text-sm ${
-                p === 1 ? "bg-[#1D4ED8] text-white font-semibold" : "border border-slate-300 hover:bg-slate-50"
-              }`}
+              className={`h-9 min-w-9 px-3 rounded-md text-sm ${p === 1 ? "bg-[#1D4ED8] text-white font-semibold" : "border border-slate-300 hover:bg-slate-50"
+                }`}
             >
               {p}
             </button>
